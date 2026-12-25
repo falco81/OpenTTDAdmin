@@ -311,6 +311,8 @@ pre.log-tail{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-siz
 .fields3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:18px 24px;align-items:start}
 .fields3 .field .switch{justify-self:start}
 .fields3 .field input:not([type=checkbox]),.fields3 .field select{width:100%}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pair input,.pair select{width:100%}
 .kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px}
 .kinds button{display:flex;gap:12px;align-items:flex-start;text-align:left;background:none;border:1px solid var(--line);border-radius:4px;padding:12px;cursor:pointer;color:inherit;font:inherit}.kinds button:hover{border-color:var(--act);background:var(--act-wash)}
 dialog.editor{width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:hidden}

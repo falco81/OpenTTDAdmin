@@ -1,0 +1,21 @@
+#!/bin/bash
+# Starts the OpenTTD server with the newest complete saved game, or with a new map if there is none.
+# Written by the OpenTTDAdmin installer. It is never changed by upgrades, so edit it as you like.
+dir=@OPENTTD_DIR@
+cd "$dir" || exit 1
+
+complete() { # a save interrupted by a power failure has no proper end
+    [ -s "$1" ] || return 1
+    [ "$(head -c 4 "$1" | tr -d '\0')" != OTTX ] || [ "$(tail -c 2 "$1" | tr -d '\0')" = YZ ]
+}
+
+# The game saves itself regularly and when it stops. The last one is the game loaded in OpenTTDAdmin.
+while IFS= read -r save; do
+    if complete "$save"; then
+        echo "Loading $save"
+        exec ./openttd -c "$dir/openttd.cfg" -D -g "$save"
+    fi
+    echo "Skipping the incomplete save $save"
+done < <(ls -t save/autosave/*.sav save/OpenTTDAdmin-load.sav 2>/dev/null)
+echo "No saved game was found, creating a new map"
+exec ./openttd -c "$dir/openttd.cfg" -D

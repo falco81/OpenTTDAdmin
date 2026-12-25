@@ -4,6 +4,8 @@ const UPDATE_STEPS = {
   app: [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'upd_verify'], ['install', 'upd_install_step'], ['restart', 'upd_restart']],
   game: [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'gup_verify'], ['backup', 'gup_backup'], ['install', 'gup_install'], ['restart', 'gup_restart']]
 };
+const INSTALL_STEPS = [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'gup_verify'], ['install', 'gin_files'], ['restart', 'gin_start']];
+const firstTime = (kind, j) => kind === 'game' && !j.from; // the first installation has no version before it
 const PRODUCT = {app: 'OpenTTDAdmin', game: 'gup_server'};
 const productOf = (kind) => (kind === 'game' ? S.update.game : kind === 'mods' || kind === 'pictures' ? S.update[kind] : S.update);
 const modUpdatesFound = () => ((S.update && S.update.mods.found && S.update.mods.found.mods) || []);
@@ -56,19 +58,40 @@ async function installUpdate(kind, version) {
 }
 /** The stages of a running update: finished ones are ticked, the current one turns. */
 function updateSteps(kind, j) {
-  const steps = UPDATE_STEPS[kind], at = steps.findIndex(([s]) => s === j.state);
+  const first = firstTime(kind, j), steps = first ? INSTALL_STEPS : UPDATE_STEPS[kind], at = steps.findIndex(([s]) => s === j.state);
   return h('div', {class: 'pad progress'},
-    h('div', {class: 'row', role: 'status'}, h('b', {class: 'grow'}, t('upd_running', j.version)), h('span', {class: 'soft'}, t('upd_step', at + 1, steps.length, t(steps[at][1])))),
+    h('div', {class: 'row', role: 'status'}, h('b', {class: 'grow'}, t(first ? 'gin_running' : 'upd_running', j.version)), h('span', {class: 'soft'}, t('upd_step', at + 1, steps.length, t(steps[at][1])))),
     h('ol', {class: 'steps', style: {gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))`}}, steps.map(([, label], i) => h('li', {class: i < at ? 'done' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null}, h('span', {class: 'dot', 'aria-hidden': 'true'}, i < at ? icon('check') : String(i + 1)), h('span', {}, t(label))))),
-    h('div', {class: 'soft hint'}, t(kind === 'game' ? 'gup_wait' : 'upd_wait')));
+    h('div', {class: 'soft hint'}, t(first ? 'gin_wait' : kind === 'game' ? 'gup_wait' : 'upd_wait')));
 }
 function updateJob(kind, j) {
   if (!j) return null;
   if (updateRunning(kind)) return updateSteps(kind, j);
   if (j.state === 'done') return h('div', {class: 'pad soft'}, `${t('upd_done', j.version)} · ${when(j.time)}`);
-  const log = ['update_install', 'gup_start', 'gup_broken'].includes(j.error), tail = h('pre', {class: 'log-tail', tabindex: '0'}, j.detail);
+  const log = ['update_install', 'gup_start', 'gup_broken', 'gin_start'].includes(j.error), tail = h('pre', {class: 'log-tail', tabindex: '0'}, j.detail);
   setTimeout(() => { tail.scrollTop = tail.scrollHeight; });
-  return h('div', {class: 'pad'}, h('div', {class: 'note bad'}, h('b', {}, `${t('upd_failed', j.version)} · ${when(j.time)}`), h('div', {}, errorText({error: j.error, detail: log ? '' : j.detail})), log && j.detail ? tail : null));
+  return h('div', {class: 'pad'}, h('div', {class: 'note bad'}, h('b', {}, `${t(firstTime(kind, j) ? 'gin_failed' : 'upd_failed', j.version)} · ${when(j.time)}`), h('div', {}, errorText({error: j.error, detail: log ? '' : j.detail})), log && j.detail ? tail : null));
+}
+/** Asks for the few things that matter for the first map, everything else can be changed later. */
+async function installGame() {
+  const v = S.update.game.client, field = (label, node) => h('label', {class: 'field'}, label, node);
+  const size = (name) => h('select', {name}, [6, 7, 8, 9, 10, 11, 12].map((n) => h('option', {value: n, selected: n === 9}, num(2 ** n))));
+  const fields = S.update.game.configured ? h('div', {class: 'note'}, t('gin_kept')) : h('div', {class: 'stack', style: {gap: '12px'}},
+    field(t('gin_name'), h('input', {name: 'name', required: true, maxlength: '60', value: 'OpenTTD server', autocomplete: 'off'})),
+    field(t('gin_password'), h('input', {name: 'password', maxlength: '32', autocomplete: 'off', spellcheck: 'false'})),
+    h('div', {class: 'pair'}, field(t('gin_public'), h('select', {name: 'public'}, h('option', {value: ''}, t('gin_hidden')), h('option', {value: '1'}, t('gin_listed')))), field(t('gin_clients'), h('input', {name: 'clients', type: 'number', min: '2', max: '255', required: true, value: '25'}))),
+    h('div', {class: 'pair'}, field(t('gin_width'), size('mapX')), field(t('gin_height'), size('mapY'))),
+    h('div', {class: 'pair'}, field(t('gin_climate'), h('select', {name: 'climate'}, ['temperate', 'arctic', 'tropic', 'toyland'].map((c) => h('option', {value: c}, t('gin_' + c))))), field(t('gin_year'), h('input', {name: 'year', type: 'number', min: '1', max: '5000', required: true, value: '1950'}))));
+  const r = await ask({title: t('gin_ask', v), help: t('gin_help'), ok: t('gin_install', v), fields, check: (d) => (d.name !== undefined && (new TextEncoder().encode(d.name.trim()).length > 79 || new TextEncoder().encode(d.password).length > 32) ? t('gin_long') : '')});
+  if (!r) return;
+  const setup = S.update.game.configured ? undefined : {name: r.name.trim(), password: r.password.trim(), public: !!r.public, clients: +r.clients, mapX: +r.mapX, mapY: +r.mapY, climate: r.climate, year: +r.year};
+  await api('update', {action: 'install', kind: 'game', version: v, setup});
+  await loadView();
+}
+function missingGame() {
+  const g = S.update.game, running = updateRunning('game'), busy = running || updateRunning('app');
+  return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t(PRODUCT.game)), running ? null : button(t('gin_install', g.client), act(installGame), 'go', {disabled: busy, 'data-focus': 'install-new'})),
+    updateJob('game', g.job), running ? null : h('div', {class: 'pad stack', style: {gap: '6px'}}, h('b', {}, t('gin_none')), h('div', {class: 'soft'}, t('gin_about'))));
 }
 /** One product: its installed version, the last check, a running update and the versions on offer. */
 function product(kind) {
@@ -107,7 +130,7 @@ PAGES.updates = () => {
     h('div', {class: 'soft'}, t('upd_url_help')),
     h('div', {class: 'row'}, h('button', {class: 'btn go', disabled: busy}, t('save')), u.url === u.default ? null : button(t('upd_default'), act(() => saveUpdateUrl(u.default)), '', {disabled: busy})));
   return [header(t('updates')),
-    h('div', {class: 'stack'}, product('app'), product('game'),
+    h('div', {class: 'stack'}, product('app'), S.update.game.missing || updateRunning('game') && firstTime('game', S.update.game.job) ? missingGame() : product('game'),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('plan_title'))), h('div', {class: 'pad stack', style: {gap: '12px'}}, h('div', {class: 'soft'}, t('plan_help')), planRow('app'), planRow('game'), planRow('mods'), h('div', {class: 'soft hint'}, t('plan_zone', u.now, u.zone)))),
       picturesPanel(),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('upd_source'))), form))];

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.12.0 (2026-12-26)
+
+* OpenTTDAdmin can be installed on a clean server without OpenTTD. The installer prepares the user, the directory, the
+  start script and the systemd service of the game server
+* **Updates** then offers **Install OpenTTD**: it asks for the name, password, size of the map and a few more things,
+  downloads the official server, checks it, adds OpenGFX, writes the configuration, creates the map and starts it.
+  If the server does not start, it is removed again
+* The new service continues with the newest complete saved game after every restart
+* The installer installs every missing tool and package by itself, also on a minimal system, and can be run again after
+  it was interrupted
+* The installer always sets up iptables. Where firewalld is running, it asks and replaces it, and keeps all ports of SSH open
+* Installation on systems without IPv6 and on AlmaLinux 10
+* Existing installations, their services and firewalls are not changed by the upgrade
+
 ## 1.11.1 (2026-12-26)
 
 * Mods are installed with their default settings. Until now a mod installed on the web got zeros instead, so for

@@ -524,6 +524,7 @@ func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		"plan": s.db.plan("app"), "found": s.lastCheck(r.Context(), "app"), "zone": zone, "now": time.Now().Format("15:04"),
 		"game": map[string]any{
 			"version": have, "stable": gameVersionForm.MatchString(have), "client": clientVersion, "job": s.gameUpdates.status(have),
+			"missing": gameMissing(s.cfg), "configured": isFile(filepath.Join(s.cfg.OpenTTDDir, "openttd.cfg")),
 			"plan": s.db.plan("game"), "found": s.lastCheck(r.Context(), "game"), "backups": backupDir(s.cfg),
 		},
 		"pictures": map[string]any{"plan": s.db.plan("pictures")},
@@ -535,6 +536,7 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 	var in struct {
 		Action, URL, Version, Kind string
 		Plan                       checkPlan
+		Setup                      *gameSetup
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -587,6 +589,14 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 			have, u, action = s.installed.get(r.Context(), s.cfg), &s.gameUpdates, "game_update"
 			ok = gameVersionForm.MatchString(in.Version) && newerGame(in.Version, have)
 		}
+		fresh := game && gameMissing(s.cfg)
+		if fresh {
+			action, have, ok = "game_install", "–", gameVersionForm.MatchString(in.Version)
+			if in.Setup != nil && !in.Setup.valid() {
+				fail(w, http.StatusBadRequest, "bad_value")
+				return
+			}
+		}
 		if !ok {
 			fail(w, http.StatusBadRequest, "update_version")
 			return
@@ -599,9 +609,15 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 			fail(w, http.StatusConflict, "bak_busy")
 			return
 		}
-		if game && !s.game.connected() {
+		if game && !fresh && !s.game.connected() {
 			fail(w, http.StatusConflict, "gup_offline")
 			return
+		}
+		if fresh && in.Setup != nil {
+			if err := in.Setup.write(s.cfg); err != nil {
+				failDetail(w, http.StatusInternalServerError, "gup_rights", err.Error())
+				return
+			}
 		}
 		s.log(a, action, "%s → %s", have, in.Version)
 		err := u.start(r.Context(), in.Version)

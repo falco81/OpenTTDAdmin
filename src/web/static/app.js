@@ -340,7 +340,7 @@ async function loadView() {
   await need();
   if (S.view === v) refreshView();
 }
-const offlineNote = () => (S.game.connected ? null : h('div', {class: 'note', style: {marginBottom: '18px'}}, S.online ? t('offline_help') + (S.game.error ? ` (${S.game.error})` : '') : t('reconnecting')));
+const offlineNote = () => (S.game.connected ? null : S.game.missing ? h('div', {class: 'note row', style: {marginBottom: '18px'}}, h('span', {class: 'grow'}, t('gin_missing')), S.view === 'updates' ? null : button(t('gin_go'), () => go('updates'), 'go', {'data-focus': 'gin-go'})) : h('div', {class: 'note', style: {marginBottom: '18px'}}, S.online ? t('offline_help') + (S.game.error ? ` (${S.game.error})` : '') : t('reconnecting')));
 
 /* ---- sign in ---- */
 function loginPage() {
@@ -380,7 +380,7 @@ PAGES.overview = () => {
         h('dl', {class: 'facts'}, fact('service_state', S.busy ? t('working') : TEXT[s.ActiveState] ? t(s.ActiveState) : '–'),
           up && +s.ActiveEnterTimestamp ? fact('uptime', duration(Date.now() / 1000 - s.ActiveEnterTimestamp)) : null, up && +s.MemoryCurrent ? fact('memory', bytes(+s.MemoryCurrent)) : null,
           g.connected ? [fact('version', g.version), fact('map_size', `${num(g.mapX)} × ${num(g.mapY)}`), fact('players_online', S.clients.length)] : null),
-        h('div', {class: 'row'}, up ? [button(t('restart'), act(() => service('restart')), '', {disabled: S.busy, 'data-focus': 'restart'}), button(t('stop'), act(() => service('stop')), 'bad', {disabled: S.busy, 'data-focus': 'stop'})] : button(t('start'), act(() => service('start')), 'go', {disabled: S.busy || !S.service})),
+        g.missing ? null : h('div', {class: 'row'}, up ? [button(t('restart'), act(() => service('restart')), '', {disabled: S.busy, 'data-focus': 'restart'}), button(t('stop'), act(() => service('stop')), 'bad', {disabled: S.busy, 'data-focus': 'stop'})] : button(t('start'), act(() => service('start')), 'go', {disabled: S.busy || !S.service})),
         g.connected ? h('div', {class: 'row'}, pauseButton(), button(t('save_now'), act(() => api('saves', {action: 'save', name: 'web-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}), 'game_saved'), '', {'data-focus': 'savenow'})) : null)),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('connection'))), h('dl', {class: 'pad secrets'}, [['server', 'server_password'], ['console', 'console_password'], ['admin', 'admin_password', true], ['invite', 'invite_code', true]].map(([n, l, fixed]) => [h('dt', {}, t(l)), h('dd', {class: 'row'}, gameSecret(n, l, fixed))]))),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('players'))), S.clients.length ? h('div', {class: 'pad stack', style: {gap: '8px'}}, S.clients.map((c) => h('div', {class: 'row', oncontextmenu: contextMenu(() => playerItems(c))}, h('b', {class: 'grow'}, c.name), companyTag(c.company), more(() => playerItems(c), 'pm' + c.id)))) : h('div', {class: 'empty'}, t('no_players')))))];

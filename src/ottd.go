@@ -106,7 +106,8 @@ type GameInfo struct {
 	Manual    bool   `json:"-"`      // paused by somebody, not only while a player connects
 	Script    bool   `json:"script"` // the game script for company changes answers
 	Styled    bool   `json:"styled"` // and it can show messages with styles
-	Loads     int    `json:"loads"`  // grows with every loaded or new game
+	Missing   bool   `json:"missing,omitempty"`
+	Loads     int    `json:"loads"` // grows with every loaded or new game
 }
 
 type scriptJob struct {
@@ -131,6 +132,7 @@ type Game struct {
 	onClient func(Client)
 	onClosed func(company int, era string)
 	isOpen   func(company int, era string) bool
+	missing  func() bool // no OpenTTD server is installed yet
 
 	mu        sync.RWMutex
 	info      GameInfo
@@ -593,6 +595,7 @@ func (g *Game) snapshot() Snapshot {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	s := Snapshot{Game: g.info, Clients: []Client{}, Companies: []Company{}}
+	s.Game.Missing = g.missing != nil && !s.Game.Connected && g.missing()
 	for _, c := range g.clients {
 		s.Clients = append(s.Clients, *c)
 	}

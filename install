@@ -25,8 +25,11 @@ OpenTTDAdmin $version installer
 
 Usage: ./install [OPTION]
 
-  (no option)   Install OpenTTDAdmin. Asks for the settings and sets up nginx,
-                MariaDB, a self-signed certificate, the firewall and the service.
+  (no option)   Install OpenTTDAdmin. Asks for the settings, installs every missing
+                package and sets up nginx, MariaDB, a self-signed certificate, the
+                firewall (iptables) and the service. On a server without OpenTTD it
+                prepares its user, directory and service too, and the page Updates
+                then installs the game server with one click.
   --upgrade     Upgrade an existing installation offline, without asking anything.
                 Settings, database, certificate and administrators are kept.
                 If anything fails, the previous version is restored.
@@ -103,9 +106,22 @@ check_system() {
     "$here/bin/openttdadmin" version >/dev/null || die "the program does not run on this processor"
     local id='' id_like='' version_id=''
     id=$(. /etc/os-release; echo "$ID"); id_like=$(. /etc/os-release; echo "${ID_LIKE:-}"); version_id=$(. /etc/os-release; echo "$VERSION_ID")
-    if ! [[ " $id $id_like " =~ \ (rhel|fedora)\  && $version_id == 9* ]]; then
-        warn "tested for Enterprise Linux 9, this system is $id $version_id"
+    command -v dnf >/dev/null || die "dnf is required, use AlmaLinux 9 or a similar system"
+    if ! [[ " $id $id_like " =~ \ (rhel|fedora)\  && $version_id =~ ^(9|10)(\.|$) ]]; then
+        warn "made for AlmaLinux 9 and newer, this system is $id $version_id"
     fi
+}
+
+install_tools() { # what this script and the program need, a minimal system lacks some of it
+    local need missing=()
+    for need in ss:iproute tar:tar gzip:gzip xz:xz curl:curl openssl:openssl awk:gawk find:findutils runuser:util-linux \
+        useradd:shadow-utils restorecon:policycoreutils ps:procps-ng hostname:hostname; do
+        command -v "${need%:*}" >/dev/null || missing+=("${need#*:}")
+    done
+    [ ${#missing[@]} -gt 0 ] || return 0
+    say "Installing missing tools"
+    info "${missing[*]}"
+    dnf -q -y install "${missing[@]}" || die "these packages could not be installed: ${missing[*]}. The server needs access to its package repositories"
 }
 
 cfg_value() { # cfg_value FILE KEY
@@ -113,6 +129,11 @@ cfg_value() { # cfg_value FILE KEY
 }
 
 check_openttd() {
+    if [ "$fresh" = 1 ]; then # nothing is there yet, see prepare_openttd
+        user=openttd group=openttd game_port=3979 admin_port=3977
+        ! id "$user" >/dev/null 2>&1 || group=$(id -gn "$user")
+        return
+    fi
     [ -x "$openttd_dir/openttd" ] || die "$openttd_dir/openttd was not found"
     [ -f "$openttd_dir/openttd.cfg" ] && [ -f "$openttd_dir/secrets.cfg" ] || die "openttd.cfg or secrets.cfg is missing in $openttd_dir, start the game server once first"
     systemctl cat "$service" >/dev/null 2>&1 || die "the service $service does not exist"
@@ -129,7 +150,53 @@ check_openttd() {
     fi
 }
 
+find_openttd() { # sets fresh=1 when OpenTTD still has to be installed
+    fresh=0
+    [ ! -e "$openttd_dir/openttd" ] && [ ! -L "$openttd_dir/openttd" ] || return 0
+    # An earlier run has prepared it, perhaps without coming to its end.
+    if [ "${prepared:-0}" = 1 ] || grep -qs "Written by the OpenTTDAdmin installer" "$openttd_dir/server-process.sh"; then fresh=1; return; fi
+    if systemctl cat "$service" >/dev/null 2>&1; then
+        die "the service $service exists, but there is no OpenTTD in $openttd_dir. Enter the right directory"
+    fi
+    if [ -e "$openttd_dir" ] && [ -n "$(ls -A "$openttd_dir" 2>/dev/null || echo x)" ]; then
+        die "there is no OpenTTD in $openttd_dir, but the directory is not empty. Enter another one"
+    fi
+    [[ ! $openttd_dir =~ ^/(home|root|tmp|run|proc|sys|dev|etc|boot)(/|$) ]] || die "the game server cannot be in $openttd_dir, use a directory such as /opt/OpenTTD"
+    info "OpenTTD was not found in $openttd_dir."
+    confirm "Prepare this server for it? You then install it with one click on the page Updates" y ||
+        die "OpenTTDAdmin needs an OpenTTD server"
+    fresh=1
+}
+
+prepare_openttd() {
+    [ "$fresh" = 1 ] || return 0
+    local http2_listen='' http2_on='' # not used here, but fill knows them
+    say "Preparing the OpenTTD server"
+    # Usually present, but the program does not start without them.
+    dnf -y install glib2 libgomp libstdc++ libgcc pcre2 zlib
+    id "$user" >/dev/null 2>&1 || useradd -r -U -M -d "$openttd_dir" -s /sbin/nologin "$user"
+    group=$(id -gn "$user")
+    install -d -m 0755 "$(dirname "$openttd_dir")"
+    install -d -m 0755 -o "$user" -g "$group" "$openttd_dir"
+    local new
+    new=$(mktemp) # a file is there completely or not at all
+    if [ ! -s "$openttd_dir/server-process.sh" ]; then
+        fill server-process.sh.in > "$new"
+        install -m 0755 -o "$user" -g "$group" "$new" "$openttd_dir/server-process.sh"
+    fi
+    if [ ! -s "/etc/systemd/system/$service" ]; then
+        fill openttd.service.in > "$new"
+        install -m 0644 "$new" "/etc/systemd/system/$service"
+    fi
+    rm -f "$new"
+    ! command -v restorecon >/dev/null || restorecon -R "$openttd_dir" "/etc/systemd/system/$service" || true
+    systemctl daemon-reload
+    systemctl enable "$service"
+    prepared=1
+}
+
 ensure_admin_password() {
+    [ "$fresh" = 0 ] || return 0 # the installation of OpenTTD makes one
     [ -n "$(cfg_value "$openttd_dir/secrets.cfg" admin_password)" ] && return
     say "Setting an OpenTTD admin password (the game server restarts)"
     local active=0
@@ -149,7 +216,7 @@ newest_stream() { # enable the newest module stream of a package that is not ins
 
 install_packages() {
     say "Installing nginx and MariaDB"
-    had_mariadb=1; rpm -q mariadb-server >/dev/null 2>&1 || had_mariadb=0
+    had_mariadb=0; [ ! -d /var/lib/mysql/mysql ] || had_mariadb=1
     newest_stream nginx nginx
     newest_stream mariadb mariadb-server
     dnf -y install nginx mariadb-server polkit openssl xz
@@ -201,7 +268,7 @@ write_config() {
 EOF
     {
         echo "# Written by the OpenTTDAdmin installer, used by --upgrade."
-        printf '%s=%q\n' host "$host" openttd_dir "$openttd_dir" service "$service" web_port "$web_port"
+        printf '%s=%q\n' host "$host" openttd_dir "$openttd_dir" service "$service" web_port "$web_port" prepared "${prepared:-0}"
     } > "$state"
 }
 
@@ -253,7 +320,12 @@ setup_system_files() {
     fill openttdadmin-update.service.in | put "$update_unit"
     fill openttdadmin-game-update.service.in | put "$game_unit"
     fill polkit.rules.in | put "$rules"
-    fill nginx.conf.in | put "$site"
+    if [ -e /proc/net/if_inet6 ]; then
+        fill nginx.conf.in | put "$site"
+    else # nginx does not start with IPv6 addresses on a system without IPv6
+        fill nginx.conf.in | sed '/listen \[::\]/d' | put "$site"
+        sed -i 's/^\( *\)listen  *\[::\]/\1# &/' /etc/nginx/nginx.conf
+    fi
     if command -v getenforce >/dev/null && [ "$(getenforce)" != Disabled ]; then
         setsebool -P httpd_can_network_connect 1 || warn "SELinux may block nginx, run: setsebool -P httpd_can_network_connect 1"
     fi
@@ -282,19 +354,13 @@ copy_game_script() {
     install -m 0644 -o "$user" -g "$group" "$here"/gamescript/lang/*.txt "$dir/lang/"
 }
 
-firewall_file() { # firewall_file FILE TEST_COMMAND SERVICE NETWORK...
-    local file=$1 tester=$2 unit_name=$3 new net rules_text='#OpenTTDAdmin'
-    shift 3
-    [ -f "$file" ] || return 0
-    if grep -q '^#OpenTTDAdmin' "$file"; then info "$file already contains the rules"; return 0; fi
-    for net in "$@"; do
-        [ "$net" = any ] && net='' || net="-s $net "
-        rules_text+=$'\n'"-A INPUT ${net}-p tcp -m state --state NEW -m tcp --dport 80 -j ACCEPT"
-        rules_text+=$'\n'"-A INPUT ${net}-p tcp -m state --state NEW -m tcp --dport 443 -j ACCEPT"
-    done
+firewall_file() { # firewall_file FILE TEST_COMMAND UNIT NAME RULES
+    local file=$1 tester=$2 unit_name=$3 name=$4 new
+    [ -f "$file" ] && [ -n "$5" ] || return 0
+    if grep -qx "#$name" "$file"; then info "$file already contains the rules for $name"; return 0; fi
     new=$(mktemp)
     # The rules belong in front of the final REJECT or DROP, otherwise in front of COMMIT.
-    awk -v text="$rules_text" '
+    awk -v text="#$name$5" '
         { line[NR] = $0 }
         /^-A INPUT -j (REJECT|DROP)/ && !at { at = NR }
         /^COMMIT/ && !end { end = NR }
@@ -302,26 +368,91 @@ firewall_file() { # firewall_file FILE TEST_COMMAND SERVICE NETWORK...
     if "$tester" --test "$new"; then
         cat "$new" > "$file"
         ! systemctl is-active --quiet "$unit_name" || systemctl reload "$unit_name"
-        info "Opened ports 80 and 443 in $file"
+        info "Added the rules for $name to $file"
     else
         warn "$file was not changed, because the new rules did not pass the test"
     fi
     rm -f "$new"
 }
 
-setup_firewall() {
-    [ "$open_firewall" = 1 ] || return 0
-    say "Opening the firewall"
+rule() { # rule PROTOCOL PORT NETWORK...
+    local protocol=$1 port=$2 net
+    shift 2
+    for net in "$@"; do
+        [ "$net" = any ] && net='' || net="-s $net "
+        printf '\n-A INPUT %s-p %s -m state --state NEW -m %s --dport %s -j ACCEPT' "$net" "$protocol" "$protocol" "$port"
+    done
+}
+
+ssh_ports() { # all ports on which this server can be administered now
+    { ss -Hltnp 2>/dev/null | awk '/"sshd"/ { n = split($4, a, ":"); print a[n] }'
+      [ -z "${SSH_CONNECTION:-}" ] || echo "${SSH_CONNECTION##* }"
+    } | grep -E '^[0-9]+$' | sort -un || true
+}
+
+choose_firewall() { # sets firewall to iptables, new-iptables, firewalld or none
+    if [ -f /etc/sysconfig/iptables ] && systemctl is-active --quiet iptables; then firewall=iptables; return; fi
+    if systemctl is-active --quiet nftables; then
+        warn "this server uses its own nftables rules, open the ports there yourself"
+        firewall=none; return
+    fi
+    firewall=new-iptables
     if systemctl is-active --quiet firewalld; then
+        info "This server uses firewalld. OpenTTDAdmin sets up iptables, firewalld is switched off."
+        info "Kept open: SSH (port $(ssh_ports | paste -sd' ' | sed 's/^$/22/')). Everything else that firewalld allows now has to be added"
+        info "to /etc/sysconfig/iptables: $(firewall-cmd --list-services 2>/dev/null) $(firewall-cmd --list-ports 2>/dev/null)"
+        confirm "Replace firewalld by iptables?" y || firewall=firewalld
+    else
+        info "No firewall is running. SSH (port $(ssh_ports | paste -sd' ' | sed 's/^$/22/')) stays open, other ports are closed."
+        confirm "Set up iptables?" y || firewall=none
+    fi
+}
+
+install_iptables() {
+    say "Installing iptables"
+    systemctl cat iptables >/dev/null 2>&1 || dnf -y install iptables-nft-services || dnf -y install iptables-services
+    [ -f /etc/sysconfig/iptables ] || die "iptables could not be installed"
+}
+
+start_iptables() { # from firewalld to iptables, and back if it does not work
+    local had=0
+    if systemctl is-active --quiet firewalld; then had=1; systemctl disable --now firewalld >/dev/null 2>&1; systemctl mask firewalld >/dev/null 2>&1; fi
+    if ! systemctl enable --now iptables; then
+        [ "$had" = 0 ] || { systemctl disable --now iptables; systemctl unmask firewalld; systemctl enable --now firewalld; } >/dev/null 2>&1 || true
+        warn "iptables did not start, the firewall is as before. See: journalctl -u iptables"
+        return 0
+    fi
+    if [ -f /etc/sysconfig/ip6tables ]; then systemctl enable --now ip6tables || warn "ip6tables did not start, see: journalctl -u ip6tables"; fi
+    info "iptables is running, the rules are in /etc/sysconfig/iptables and ip6tables"
+}
+
+setup_firewall() {
+    [ "$open_firewall" = 1 ] && [ "$firewall" != none ] || return 0
+    if [ "$firewall" = firewalld ]; then
+        say "Opening the firewall"
         [ -z "$networks" ] || warn "limiting to networks is only supported with iptables, the ports are open to everyone"
-        firewall-cmd -q --permanent --add-service=http --add-service=https && firewall-cmd -q --reload
+        firewall-cmd -q --permanent --add-service=http --add-service=https
+        [ "$fresh" = 0 ] || firewall-cmd -q --permanent --add-port="$game_port/tcp" --add-port="$game_port/udp"
+        firewall-cmd -q --reload
         return
     fi
-    local net v4=() v6=()
+    [ "$firewall" != new-iptables ] || install_iptables
+    say "Opening the firewall"
+    local net port v4=() v6=() game='' ssh=''
     for net in $networks; do [[ $net == *:* ]] && v6+=("$net") || v4+=("$net"); done
     [ -n "$networks" ] || { v4=(any); v6=(any); }
-    [ ${#v4[@]} = 0 ] || firewall_file /etc/sysconfig/iptables iptables-restore iptables "${v4[@]}"
-    [ ${#v6[@]} = 0 ] || firewall_file /etc/sysconfig/ip6tables ip6tables-restore ip6tables "${v6[@]}"
+    [ "$fresh" = 0 ] || game=$(rule tcp "$game_port" any; rule udp "$game_port" any)
+    if [ "$firewall" = new-iptables ]; then
+        for port in $(ssh_ports); do [ "$port" = 22 ] || ssh+=$(rule tcp "$port" any); done
+        grep -Eq -- '--dport 22 ' /etc/sysconfig/iptables || ssh+=$(rule tcp 22 any)
+    fi
+    firewall_file /etc/sysconfig/iptables iptables-restore iptables SSH "$ssh"
+    firewall_file /etc/sysconfig/ip6tables ip6tables-restore ip6tables SSH "$ssh"
+    firewall_file /etc/sysconfig/iptables iptables-restore iptables OpenTTD "$game"
+    firewall_file /etc/sysconfig/ip6tables ip6tables-restore ip6tables OpenTTD "$game"
+    [ ${#v4[@]} = 0 ] || firewall_file /etc/sysconfig/iptables iptables-restore iptables OpenTTDAdmin "$(rule tcp 80 "${v4[@]}"; rule tcp 443 "${v4[@]}")"
+    [ ${#v6[@]} = 0 ] || firewall_file /etc/sysconfig/ip6tables ip6tables-restore ip6tables OpenTTDAdmin "$(rule tcp 80 "${v6[@]}"; rule tcp 443 "${v6[@]}")"
+    [ "$firewall" != new-iptables ] || start_iptables
 }
 
 healthy() {
@@ -411,8 +542,9 @@ do_upgrade() {
     old=unknown
     [ ! -f "$app/VERSION" ] || old=$(<"$app/VERSION")
     say "Upgrading OpenTTDAdmin $old to $version"
+    install_tools
+    if [ "${prepared:-0}" = 1 ]; then find_openttd; else fresh=0; fi
     check_openttd
-    command -v xz >/dev/null || dnf -y install xz
     install_samba
     setup_certificate
     save_previous
@@ -431,6 +563,7 @@ do_install() {
     check_system
     [ -t 0 ] || die "the installation asks questions and needs a terminal"
     say "OpenTTDAdmin $version"
+    install_tools
     local again=0 default_host
     if [ -f "$state" ]; then
         info "OpenTTDAdmin is already installed. Use ./install --upgrade to upgrade it."
@@ -445,6 +578,7 @@ do_install() {
     openttd_dir=${openttd_dir%/}
     ask service "OpenTTD systemd service" "${service:-openttd.service}" '^[A-Za-z0-9_.@-]+$' "Enter the name of the service."
     [[ $service == *.service ]] || service+=.service
+    find_openttd
     check_openttd
     web_port=${web_port:-8090}
     while [ "$again" = 0 ] && [ -n "$(ss -Hltn "sport = :$web_port")" ]; do web_port=$((web_port + 1)); done
@@ -455,20 +589,27 @@ do_install() {
         ask_password
     fi
 
-    open_firewall=0 networks=''
-    if confirm "Open ports 80 and 443 in the firewall?" y; then
+    open_firewall=0 networks='' firewall=none
+    local ports="80 and 443"
+    [ "$fresh" = 0 ] || ports="80, 443 and $game_port (game)"
+    if confirm "Open ports $ports in the firewall?" y; then
         open_firewall=1
-        ask networks "Only for these networks (separate with spaces, empty = everyone)" "" '^([0-9a-fA-F.:]+(/[0-9]+)?( +|$))*$' "Example: 192.168.0.0/16 2001:db8::/32"
+        choose_firewall
+        [ "$firewall" = none ] || ask networks "Web only for these networks (separate with spaces, empty = everyone)" "" '^([0-9a-fA-F.:]+(/[0-9]+)?( +|$))*$' "Example: 192.168.0.0/16 2001:db8::/32"
     fi
 
     say "Summary"
     info "Address:   https://$host/ (self-signed certificate)"
-    info "OpenTTD:   $openttd_dir, $service, user $user"
-    info "Firewall:  $([ "$open_firewall" = 1 ] && echo "ports 80 and 443 for ${networks:-everyone}" || echo "not changed")"
+    info "OpenTTD:   $openttd_dir, $service, user $user$([ "$fresh" = 0 ] || echo ", to be installed on the page Updates")"
+    case "$open_firewall $firewall" in
+        0* | *none) info "Firewall:  not changed" ;;
+        *) info "Firewall:  ${firewall#new-}, ports $ports, web for ${networks:-everyone}" ;;
+    esac
     confirm "Install now?" y || exit 0
 
     install_packages
     install_samba
+    prepare_openttd
     ensure_admin_password
     setup_database
     write_config
@@ -486,6 +627,10 @@ do_install() {
     say "Done. Open https://$host/"
     info "The browser warns about the self-signed certificate. Replace it any time:"
     info "$etc/tls/server.crt and $etc/tls/server.key, then: systemctl reload nginx"
+    if [ "$fresh" = 1 ]; then
+        say "OpenTTD itself is not installed yet"
+        info "Sign in, open the page Updates and press Install OpenTTD."
+    fi
 }
 
 case "${1:-}" in

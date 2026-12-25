@@ -202,7 +202,8 @@ func (g *installedGame) get(ctx context.Context, cfg *Config) string {
 		return ""
 	}
 	if g.version == "" || !fi.ModTime().Equal(g.changed) {
-		if g.version, err = programVersion(ctx, p); err != nil {
+		// The answer is kept, so it must not depend on the patience of one browser.
+		if g.version, err = programVersion(context.WithoutCancel(ctx), p); err != nil {
 			log.Printf("version of OpenTTD: %v", err)
 		}
 		g.changed = fi.ModTime()
@@ -387,7 +388,8 @@ func doGameUpdate(ctx context.Context, cfg *Config, db *store, j *updateJob) err
 			return updateFail("gup_leftover", err)
 		}
 	}
-	if !newerGame(j.Version, j.From) {
+	fresh := gameMissing(cfg)
+	if !fresh && !newerGame(j.Version, j.From) {
 		return updateFail("update_version", nil)
 	}
 	rel, err := gameRelease(ctx, j.Version)
@@ -413,6 +415,9 @@ func doGameUpdate(ctx context.Context, cfg *Config, db *store, j *updateJob) err
 			os.RemoveAll(work)
 		}
 	}()
+	if fresh {
+		return u.doInstall(ctx)
+	}
 	if err := u.prepare(ctx); err != nil {
 		return err
 	}

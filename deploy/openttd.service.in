@@ -1,0 +1,23 @@
+[Unit]
+Description=OpenTTD dedicated server
+Wants=network-online.target
+After=network-online.target
+# The page Updates of OpenTTDAdmin installs the program. Until then there is nothing to start.
+ConditionPathExists=@OPENTTD_DIR@/openttd
+
+[Service]
+User=@USER@
+Group=@GROUP@
+UMask=0077
+WorkingDirectory=@OPENTTD_DIR@
+Environment=HOME=@OPENTTD_DIR@
+ExecStart=/bin/bash @OPENTTD_DIR@/server-process.sh
+StandardInput=null
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=120
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

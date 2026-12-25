@@ -130,6 +130,11 @@ func linkContent(cfg *Config, dir string, more ...string) {
 	}
 }
 
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
 func isDir(p string) bool {
 	i, err := os.Stat(p)
 	return err == nil && i.IsDir()

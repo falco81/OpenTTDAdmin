@@ -95,7 +95,8 @@ Commands:
   set-password NAME  create an administrator or reset a password (read from standard input)
   update VERSION     download, verify and install a release (as root, used by the web interface)
   game-update VERSION
-                     back up the game server and upgrade it to an official OpenTTD release
+                     back up the game server and upgrade it to an official OpenTTD release,
+                     or install it if there is none yet
                      (as the user of the game server, used by the web interface)
   restore FILE [--yes] [--only app|game] [--password-file FILE]
                      show what is in a backup, with --yes put it back (as root)
@@ -189,6 +190,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
 	s.game.onClosed = s.forgetCompany
 	s.game.isOpen = s.open.shown
+	s.game.missing = func() bool { return gameMissing(cfg) }
 	if err := s.loadOpen(); err != nil {
 		return err
 	}

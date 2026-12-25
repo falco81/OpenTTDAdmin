@@ -23,8 +23,10 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 
 ## Requirements
 
-* AlmaLinux, Rocky Linux or RHEL 9 on x86_64, with systemd
-* OpenTTD 16.0 dedicated server running as a systemd service under its own user
+* AlmaLinux 9 or newer (or Rocky Linux, RHEL) on x86_64, with systemd and access to its package repositories.
+  A minimal system is enough, the installer adds everything that is missing
+* OpenTTD 16.0 dedicated server running as a systemd service under its own user, or no OpenTTD at all:
+  OpenTTDAdmin then installs it
 * About 100 MB of free memory plus MariaDB, and about 300 MB more while somebody looks at the map
 
 The live game and the map need exactly the OpenTTD version the package was built for (16.0).
@@ -39,10 +41,30 @@ Download the newest package from the directory [release](release), then as root:
 
 The installer asks for the web address, the OpenTTD directory, the first administrator and the
 firewall. It installs nginx and MariaDB, creates the database and a self-signed certificate,
-and starts the service `openttdadmin`.
+and starts the service `openttdadmin`. It can be run again if it was interrupted.
 
     ./install --help       all options
     ./install --upgrade    offline upgrade, see below
+
+### Server without OpenTTD
+
+When the directory has no OpenTTD in it, the installer offers to prepare the server for it. It creates the user `openttd`,
+the directory `/opt/OpenTTD` with the script `server-process.sh`, and the service `openttd`. Then open **Updates** and
+press **Install OpenTTD**. The server needs access to `cdn.openttd.org`. The same without the web, with standard settings:
+
+    systemctl start openttdadmin-game-update@16.0
+
+After every start the service goes on with the newest complete saved game, and makes a new map if there is none. The game
+is saved when it stops and every ten minutes. An existing configuration and saved games in the directory are kept.
+
+### Firewall
+
+The installer uses iptables with the rules in `/etc/sysconfig/iptables` and `ip6tables`. If firewalld is running, it asks
+whether to replace it. All ports on which SSH listens stay open; add other ports of your own to these files, for example:
+
+    -A INPUT -p tcp -m state --state NEW -m tcp --dport 8443 -j ACCEPT
+
+An iptables firewall that already runs is kept and gets only the missing rules.
 
 ## Updates
 
