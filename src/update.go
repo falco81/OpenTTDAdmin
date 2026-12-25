@@ -593,6 +593,10 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 			fail(w, http.StatusConflict, "update_busy")
 			return
 		}
+		if s.backups.status().Running { // an update restarts this service
+			fail(w, http.StatusConflict, "bak_busy")
+			return
+		}
 		if game && !s.game.connected() {
 			fail(w, http.StatusConflict, "gup_offline")
 			return

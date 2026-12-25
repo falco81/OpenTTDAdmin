@@ -22,7 +22,7 @@ func TestNewerGame(t *testing.T) {
 	}
 }
 
-const manifest = `name: stable
+const manifestText = `name: stable
 category: openttd
 version: 16.0
 date: 2026-12-19T12:22:00-00:00
@@ -38,11 +38,11 @@ files:
 `
 
 func TestManifest(t *testing.T) {
-	r, err := parseManifest(manifest, "16.0")
+	r, err := parseManifest(manifestText, "16.0")
 	if err != nil || r.Size != 24123900 || !strings.HasPrefix(r.SHA256, "a9d5e7") || r.Date != "2026-12-19" {
 		t.Fatal(r, err)
 	}
-	for _, bad := range []string{strings.Replace(manifest, "stable", "testing", 1), strings.Replace(manifest, "linux-generic-amd64", "x", 1), ""} {
+	for _, bad := range []string{strings.Replace(manifestText, "stable", "testing", 1), strings.Replace(manifestText, "linux-generic-amd64", "x", 1), ""} {
 		if _, err := parseManifest(bad, "16.0"); err == nil {
 			t.Error("a wrong manifest was accepted")
 		}

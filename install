@@ -15,6 +15,7 @@ rules=/etc/polkit-1/rules.d/50-OpenTTDAdmin.rules
 site=/etc/nginx/conf.d/OpenTTDAdmin.conf
 data=/var/lib/OpenTTDAdmin
 backup=$data/before-upgrade
+backups=/var/backups/OpenTTDAdmin
 client_version=16.0
 version=$(<"$here/VERSION")
 
@@ -41,6 +42,7 @@ Installed files:
   $update_unit
   $game_unit
   $data
+  $backups  a place for backups on this server
 
 The signature of the release is checked by updates from the web interface only, never by
 this script. It therefore also works when the release key has been replaced.
@@ -52,6 +54,9 @@ Replace the certificate:
 Create an administrator or reset a password:
   $app/bin/openttdadmin set-password NAME
   (type the password and press Enter)
+
+Show what is in a backup, with --yes restore it:
+  $app/bin/openttdadmin restore FILE [--yes] [--only app|game]
 EOF
 }
 
@@ -150,6 +155,11 @@ install_packages() {
     dnf -y install nginx mariadb-server polkit openssl xz
 }
 
+install_samba() { # only for backups to a Windows share, everything else works without it
+    command -v smbclient >/dev/null || dnf -q -y install samba-client >/dev/null 2>&1 ||
+        warn "samba-client could not be installed, backups to a Windows share will not work. Try: dnf install samba-client"
+}
+
 setup_database() {
     say "Preparing the database"
     if [ "$had_mariadb" = 0 ]; then
@@ -237,6 +247,8 @@ setup_system_files() {
         http2_listen=' http2' http2_on=''
     fi
     install -d -m 0755 "$data"
+    [ -d /var/backups ] || install -d -m 0755 /var/backups
+    [ -d "$backups" ] || install -d -m 0700 -o "$user" -g "$group" "$backups"
     fill openttdadmin.service.in | put "$unit"
     fill openttdadmin-update.service.in | put "$update_unit"
     fill openttdadmin-game-update.service.in | put "$game_unit"
@@ -399,6 +411,7 @@ do_upgrade() {
     say "Upgrading OpenTTDAdmin $old to $version"
     check_openttd
     command -v xz >/dev/null || dnf -y install xz
+    install_samba
     setup_certificate
     save_previous
     trap restore_previous EXIT
@@ -453,6 +466,7 @@ do_install() {
     confirm "Install now?" y || exit 0
 
     install_packages
+    install_samba
     ensure_admin_password
     setup_database
     write_config

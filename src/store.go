@@ -154,20 +154,38 @@ var migrations = [][]string{
 			db_cpu FLOAT NULL,
 			db_mem DOUBLE NULL)`,
 	},
+	{
+		`CREATE TABLE backup_targets (
+			id CHAR(12) PRIMARY KEY,
+			created DATETIME(6) NOT NULL,
+			data MEDIUMTEXT NOT NULL,
+			last TEXT NULL)`,
+		`CREATE TABLE backup_log (
+			id BIGINT AUTO_INCREMENT PRIMARY KEY,
+			time DATETIME NOT NULL,
+			kind VARCHAR(8) NOT NULL,
+			data MEDIUMTEXT NOT NULL,
+			KEY (kind, id))`,
+	},
 }
 
-func openStore(ctx context.Context, c DBConfig) (*store, error) {
+// dataSource describes the connection. With parse, times are read as times and not as texts.
+func dataSource(c DBConfig, parse bool) string {
 	m := mysql.NewConfig()
 	m.User, m.Passwd, m.DBName = c.User, c.Password, c.Name
 	m.Net, m.Addr = "tcp", c.Address
 	if len(c.Address) > 0 && c.Address[0] == '/' {
 		m.Net = "unix"
 	}
-	m.ParseTime, m.Loc = true, time.UTC
+	m.ParseTime, m.Loc = parse, time.UTC
 	m.Params = map[string]string{"time_zone": "'+00:00'"}
 	m.Collation = "utf8mb4_unicode_ci"
 	m.Timeout = 5 * time.Second
-	db, err := sql.Open("mysql", m.FormatDSN())
+	return m.FormatDSN()
+}
+
+func openStore(ctx context.Context, c DBConfig) (*store, error) {
+	db, err := sql.Open("mysql", dataSource(c, true))
 	if err != nil {
 		return nil, err
 	}

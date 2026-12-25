@@ -24,7 +24,10 @@ function watchUpdate() {
     try { S.update = await api('update'); } catch (e) { if (S.update.job && S.update.job.state === 'install') S.update.job.state = 'restart'; }
     if (!S.me) return;
     if (S.update.version !== S.me.version) { location.reload(); return; }
-    if (state() !== before) { refreshTop(); if (S.view === 'updates') drawView(); }
+    if (state() !== before) {
+      if (!updateRunning('game')) loadBackups().catch(() => {}); // an upgrade makes a backup too
+      refreshTop(); if (S.view === 'updates') drawView();
+    }
     watchUpdate();
   }, 1500);
 }

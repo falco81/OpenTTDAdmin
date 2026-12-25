@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0 (2026-12-25)
+
+* New page Backups. One file locked with a password (AES-256) holds the data of OpenTTDAdmin, the configuration of
+  the OpenTTD server, the running game, other saved games and add-ons
+* Backups go to a folder of this server, SFTP, SCP, FTPS, FTP and Windows shares (SMB), by a schedule
+  or by a click. Old backups are removed by their number and age
+* Backups can be tried: the newest one is fetched and everything a restore needs is checked, without changing anything
+* Restore on the page Backups or with `openttdadmin restore`, OpenTTDAdmin and the game server together or each alone.
+  The current state is saved first and comes back when the restored game does not start
+* An upgrade of the OpenTTD server makes a backup to every place first and goes on only when it has reached them all
+* The message after saving some settings is translated
+
 ## 1.6.0 (2026-12-25)
 
 * The OpenTTD server can be upgraded from the page Updates. The running game and the configuration are backed up

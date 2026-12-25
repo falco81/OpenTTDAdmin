@@ -39,6 +39,8 @@ type Config struct {
 	WebDir     string   `json:"web_dir"`
 	Renderer   string   `json:"renderer_dir"`
 	DB         DBConfig `json:"database"`
+
+	path string
 }
 
 func loadConfig(path string) (*Config, error) {
@@ -48,6 +50,7 @@ func loadConfig(path string) (*Config, error) {
 	}
 	c := &Config{Listen: "127.0.0.1:8090", GameAddr: "127.0.0.1:3979", AdminAddr: "127.0.0.1:3977",
 		OpenTTDDir: "/opt/OpenTTD", Service: "openttd.service", WebDir: "/opt/OpenTTDAdmin/web", Renderer: "/opt/OpenTTDAdmin/renderer"}
+	c.path = path
 	if err := json.Unmarshal(b, c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -94,6 +97,8 @@ Commands:
   game-update VERSION
                      back up the game server and upgrade it to an official OpenTTD release
                      (as the user of the game server, used by the web interface)
+  restore FILE [--yes] [--only app|game] [--password-file FILE]
+                     show what is in a backup, with --yes put it back (as root)
   migrate            create or update the database tables
   version            print the version
 `, version)
@@ -110,7 +115,15 @@ Commands:
 	case "game-update":
 		var cfg *Config
 		if cfg, err = loadConfig(*cfgPath); err == nil {
-			err = runGameUpdate(ctx, cfg, flag.Arg(1))
+			var db *store
+			if db, err = openStore(ctx, cfg.DB); err == nil {
+				err = runGameUpdate(ctx, cfg, db, flag.Arg(1))
+			}
+		}
+	case "restore":
+		var cfg *Config
+		if cfg, err = loadConfig(*cfgPath); err == nil {
+			err = runRestore(ctx, cfg, flag.Args()[1:])
 		}
 	case "serve", "migrate", "set-password", "update":
 		var cfg *Config
@@ -159,9 +172,12 @@ func setPassword(db *store, name string) error {
 }
 
 func serve(ctx context.Context, cfg *Config, db *store) error {
+	ctx, quit := context.WithCancel(ctx)
+	defer quit()
 	hub := newHub()
-	s := &server{cfg: cfg, db: db, hub: hub, limit: newThrottle(), gameUpdates: updates{game: true}}
+	s := &server{quit: quit, cfg: cfg, db: db, hub: hub, limit: newThrottle(), gameUpdates: updates{game: true}}
 	s.maps.srv = s
+	s.backups = backups{srv: s, dir: backupState}
 	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
 	s.game.onChat = s.recordChat
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
@@ -183,6 +199,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.watchStatus(ctx)
 	go s.watchUpdates(ctx)
 	go s.recoverGame()
+	go s.backups.watch(ctx)
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

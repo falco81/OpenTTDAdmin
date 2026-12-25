@@ -14,6 +14,7 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Chat** with players in both directions, with history
 * **Game settings**: more than 300 settings with descriptions, for the running game and for new maps
 * **Saved games**: save, load, upload, download, delete, new map
+* **Backups** of everything, locked with a password, to other servers or a folder, by a schedule, with restore
 * **Console**, record of administrator actions, server log, administrator accounts
 * **Updates** from the web interface, signed and with automatic return to the previous version
 * English and Czech, switched instantly without reloading
@@ -87,7 +88,8 @@ The page **Updates** also offers the newest stable release of OpenTTD. The serve
 2. Start the new program for a test
 3. Save the running game, let the new version check the save, and write a backup with the save, the configuration and
    the current program to `backup/` in the OpenTTD directory. The backup is read back and compared. **Without a
-   complete backup the upgrade ends here**
+   complete backup the upgrade ends here**. When places are switched on the page Backups, a backup is sent to them
+   too, and the upgrade goes on only when it has reached all of them
 4. Tell the players, wait 20 seconds, save again and stop the game
 5. Replace the program files. Saves, NewGRFs, scripts and other files of your own stay
 6. Start the game and check that the new version goes on with the same game. If the service starts
@@ -103,6 +105,48 @@ OpenTTD too, so the live game works again when OpenTTDAdmin has been updated for
 To restore a backup by hand, stop the game, unpack the archive in the OpenTTD directory and start the game:
 
     tar -xzf backup/openttd-VERSION-DATE.tar.gz
+
+## Backups
+
+The page **Backups** makes one file with everything that is needed to build the server again:
+
+* the database of OpenTTDAdmin: settings, administrators, passwords of companies and history
+* the configuration and the start script of the OpenTTD server
+* the running game, saved at that moment, the other saved games and the add-ons. Autosaves only if switched on
+
+The programs, the HTTPS certificate with its key, the firewall and the users of the system are not in it.
+
+**Password.** Every backup is locked with AES-256 before it is written anywhere. Nobody can open it without the
+password, so keep it outside this server too. A changed password is used for new backups, older ones keep theirs.
+The format is the one of `openssl enc`, a backup can be opened without OpenTTDAdmin.
+
+**Places.** A folder on this server, SFTP, SCP, FTPS, FTP or a Windows share (SMB, needs the package `samba-client`).
+Each place can be tried before it is saved. SSH servers are recognized by their key, FTPS servers by their
+certificate, and nothing is sent when it has changed. Stored passwords and keys are encrypted in the database with
+`/var/lib/OpenTTDAdmin/backup/secrets.key`.
+
+The folder `/var/backups/OpenTTDAdmin` is prepared for backups on this server. Another folder must belong to the
+user of the game server. Outside of `/var/backups`, `/srv`, `/mnt` and `/media` the services need a permission too:
+
+    systemctl edit openttdadmin.service
+    systemctl edit openttdadmin-game-update@.service
+
+    [Service]
+    ReadWritePaths=/data/backups
+
+A folder on this server is lost together with its disk. Send the backups to another server too.
+
+**Schedule.** Every day or every week. A backup missed or interrupted by a restart is made again. If a backup or a
+check fails, the menu shows an exclamation mark.
+
+**Restore.** Use *Restore from a file* or *Backups there*. OpenTTDAdmin, the game server or both can be restored.
+The current state is saved to `/var/lib/OpenTTDAdmin/backup/before-restore` first, the last three are kept. When the
+server does not go on with the restored game, the previous state comes back. From the command line, as root:
+
+    /opt/OpenTTDAdmin/bin/openttdadmin restore FILE          shows what is in the backup
+    /opt/OpenTTDAdmin/bin/openttdadmin restore FILE --yes    restores it
+
+A file `RESTORE.md` with the steps for a new server lies next to every backup.
 
 ## Certificate
 

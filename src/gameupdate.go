@@ -336,15 +336,19 @@ type gameUpgrade struct {
 	swap    *swap
 	before  GameInfo // the game that has to go on
 	stopped time.Time
+	start   string // the save to go on with, when it is not the one made for an upgrade
 }
 
 func (u *gameUpgrade) saveName() string { return "before-openttd-" + u.job.Version }
 func (u *gameUpgrade) save() string {
+	if u.start != "" {
+		return u.start
+	}
 	return filepath.Join(u.srv.saveDir(false), u.saveName()+".sav")
 }
 
 // runGameUpdate is the command "game-update VERSION". It runs as the user of the game server.
-func runGameUpdate(ctx context.Context, cfg *Config, v string) error {
+func runGameUpdate(ctx context.Context, cfg *Config, db *store, v string) error {
 	if os.Getuid() == 0 {
 		return errors.New("run this as the user of the game server, not as root")
 	}
@@ -362,7 +366,7 @@ func runGameUpdate(ctx context.Context, cfg *Config, v string) error {
 	defer unlock()
 	from, _ := programVersion(ctx, filepath.Join(cfg.OpenTTDDir, "openttd"))
 	j := &updateJob{Version: v, From: from, path: gameUpdateState}
-	if err := doGameUpdate(ctx, cfg, j); err != nil {
+	if err := doGameUpdate(ctx, cfg, db, j); err != nil {
 		var e *updateError
 		if !errors.As(err, &e) {
 			e = &updateError{"internal", err.Error()}
@@ -375,7 +379,7 @@ func runGameUpdate(ctx context.Context, cfg *Config, v string) error {
 	return nil
 }
 
-func doGameUpdate(ctx context.Context, cfg *Config, j *updateJob) error {
+func doGameUpdate(ctx context.Context, cfg *Config, db *store, j *updateJob) error {
 	j.set("download")
 	if readSwap(cfg.OpenTTDDir, gameWorkDir(cfg)) != nil {
 		if err := recoverSwap(cfg); err != nil {
@@ -393,7 +397,7 @@ func doGameUpdate(ctx context.Context, cfg *Config, j *updateJob) error {
 	defer cancel()
 	hub := newHub()
 	u := &gameUpgrade{cfg: cfg, job: j, rel: rel, game: newGame(cfg.AdminAddr, cfg.adminPassword, hub)}
-	u.srv = &server{cfg: cfg, game: u.game, hub: hub}
+	u.srv = &server{cfg: cfg, db: db, game: u.game, hub: hub}
 	go u.game.run(hubCtx)
 
 	work := gameWorkDir(cfg)
@@ -609,7 +613,39 @@ func (u *gameUpgrade) backup(ctx context.Context) error {
 	if _, err := backupGame(u.cfg, u.job.From, append([]string{"save/" + u.saveName() + ".sav"}, u.swap.Files...)); err != nil {
 		return updateFail("gup_backup", err)
 	}
-	return nil
+	return u.backupEverywhere(ctx)
+}
+
+// backupEverywhere makes a regular backup too, when there are places for it. The upgrade goes on
+// only when it has reached all of them.
+func (u *gameUpgrade) backupEverywhere(ctx context.Context) error {
+	all, err := u.srv.db.targets()
+	if err != nil {
+		return updateFail("gup_backup", err)
+	}
+	if !slices.ContainsFunc(all, func(t *target) bool { return t.Enabled }) {
+		return nil
+	}
+	b := &backups{srv: u.srv, dir: backupState}
+	free, err := b.lock()
+	if err != nil {
+		return err
+	}
+	defer free()
+	r, err := b.run(ctx, "OpenTTD "+u.job.Version, false, nil)
+	if err == nil {
+		return nil
+	}
+	why := []string{}
+	if r.Error != "" {
+		why = append(why, r.Error+" "+r.Detail)
+	}
+	for _, t := range r.Targets {
+		if t.Error != "" {
+			why = append(why, t.Name+": "+t.Error+" "+t.Detail)
+		}
+	}
+	return updateFail("gup_backup_sent", errors.New(strings.Join(why, "; ")))
 }
 
 // keepGame saves the running game and remembers which one it was.
@@ -839,10 +875,7 @@ func (u *gameUpgrade) goOn(ctx context.Context, loads int, v string) error {
 	if !sameGame(u.before, i) {
 		// The service started another game, such as an older save or a new map.
 		log.Printf("the service started another game (%s), loading the saved one (%s)", i.Date, u.before.Date)
-		if err := copyFile(u.save(), filepath.Join(u.srv.saveDir(false), loadSlot+".sav")); err != nil {
-			return err
-		}
-		if err := u.srv.loadFromSlot(ctx); err != nil {
+		if err := u.loadSaved(ctx); err != nil {
 			return err
 		}
 		if i, err = u.waitSame(3 * time.Minute); err != nil {
@@ -855,6 +888,13 @@ func (u *gameUpgrade) goOn(ctx context.Context, loads int, v string) error {
 	}
 	log.Printf("the game goes on with OpenTTD %s at %s", v, i.Date)
 	return nil
+}
+
+func (u *gameUpgrade) loadSaved(ctx context.Context) error {
+	if err := copyFile(u.save(), filepath.Join(u.srv.saveDir(false), loadSlot+".sav")); err != nil {
+		return err
+	}
+	return u.srv.loadFromSlot(ctx)
 }
 
 // watchService ends the waiting early when the game server keeps falling over.

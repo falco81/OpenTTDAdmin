@@ -5,7 +5,7 @@ Wants=network-online.target
 After=network-online.target
 
 # Started by the web interface with the version as the instance name. It runs as the user of the game
-# server and can write only to the OpenTTD directory.
+# server and can write only to the OpenTTD directory and to the places of backups.
 [Service]
 Type=oneshot
 User=@USER@
@@ -14,15 +14,16 @@ SupplementaryGroups=systemd-journal
 UMask=0077
 ExecStart=/opt/OpenTTDAdmin/bin/openttdadmin --config /etc/OpenTTDAdmin/config.json game-update %i
 TimeoutStartSec=60min
-StateDirectory=OpenTTDAdmin/game
-StateDirectoryMode=0755
+StateDirectory=OpenTTDAdmin/game OpenTTDAdmin/backup
+StateDirectoryMode=0700
 NoNewPrivileges=true
 CapabilityBoundingSet=
 PrivateTmp=true
 PrivateDevices=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=@OPENTTD_DIR@
+# Backups may go to a directory of this server. Allow other ones with "systemctl edit".
+ReadWritePaths=@OPENTTD_DIR@ -/var/backups -/srv -/mnt -/media
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

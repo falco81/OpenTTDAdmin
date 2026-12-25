@@ -22,3 +22,4 @@ Libraries of the web service, each with its license in `src/vendor`:
 * github.com/coder/websocket (ISC)
 * github.com/go-sql-driver/mysql (MPL-2.0)
 * golang.org/x/crypto and golang.org/x/sys (BSD-3-Clause)
+* github.com/pkg/sftp (BSD-2-Clause) and github.com/kr/fs (BSD-3-Clause)

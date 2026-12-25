@@ -38,6 +38,8 @@ type server struct {
 	installed   installedGame
 	open        openCompanies
 	status      status
+	backups     backups
+	quit        func() // ends the service, systemd starts it again
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -125,6 +127,11 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("POST /api/profile", s.auth(s.postProfile))
 	m.HandleFunc("GET /api/update", s.auth(s.getUpdate))
 	m.HandleFunc("POST /api/update", s.auth(s.postUpdate))
+
+	m.HandleFunc("GET /api/backups", s.auth(s.getBackups))
+	m.HandleFunc("POST /api/backups", s.auth(s.postBackups))
+	m.HandleFunc("POST /api/backups/upload", s.auth(s.uploadBackup))
+	m.HandleFunc("GET /api/backups/file", s.auth(s.downloadBackup))
 
 	files := http.FileServer(http.Dir(s.cfg.WebDir))
 	m.Handle("GET /game/", s.auth(func(w http.ResponseWriter, r *http.Request, _ *Admin) {

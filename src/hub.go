@@ -71,6 +71,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request, a *Admin) {
 	first, _ := json.Marshal(map[string]any{"type": "state", "data": s.game.snapshot()})
 	ch <- first
 	ch <- []byte(`{"type":"updates"}`)
+	ch <- []byte(`{"type":"backups"}`)
 	s.hub.mu.Lock()
 	s.hub.subs[ch] = struct{}{}
 	s.hub.mu.Unlock()

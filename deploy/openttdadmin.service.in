@@ -19,7 +19,10 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=@OPENTTD_DIR@
+StateDirectory=OpenTTDAdmin/backup
+StateDirectoryMode=0700
+# Backups may go to a directory of this server. Allow other ones with "systemctl edit".
+ReadWritePaths=@OPENTTD_DIR@ -/var/backups -/srv -/mnt -/media
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
