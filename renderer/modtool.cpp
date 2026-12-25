@@ -25,6 +25,7 @@
 #include "openttd.h"
 #include "saveload/saveload.h"
 #include "saveload/saveload_func.h"
+#include "settings_func.h"
 #include "settings_type.h"
 #include "station_base.h"
 #include "newgrf_station.h"
@@ -45,8 +46,6 @@
 #include "safeguards.h"
 
 using nlohmann::json;
-
-void StateGameLoop();
 
 /** Text without the control codes of the game. */
 static std::string Clean(std::string_view s) { return StrMakeValid(s, StringValidationSetting::AllowNewline); }
@@ -205,7 +204,9 @@ static json Uses()
 	}
 	for (TileIndex t : Map::Iterate()) {
 		if (IsTileType(t, TileType::House)) {
-			if (GetHouseNorthPart(GetHouseType(t), t) == TileIndexDiff{}) add(HouseSpec::Get(GetHouseType(t))->grf_prop.grfid, "houses");
+			HouseID house = GetHouseType(t);
+			GrfID from = HouseSpec::Get(house)->grf_prop.grfid;
+			if (GetHouseNorthPart(house) == TileIndexDiff{}) add(from, "houses");
 		} else if (IsTileType(t, TileType::Object)) {
 			add(ObjectSpec::GetByTile(t)->grf_prop.grfid, "objects");
 		}
@@ -229,6 +230,7 @@ void RunModTool(const std::string &job)
 		for (const auto &c : _all_grfs) j.push_back(Describe(*c));
 		Finish({{"files", j}});
 	}
+	LoadFromConfig(); // the game does it only after the video driver has started
 	const char *save = arg("OPENTTD_MOD_SAVE");
 	if (job == "read") {
 		LoadGame(save);

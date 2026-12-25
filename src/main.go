@@ -178,6 +178,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	s := &server{quit: quit, cfg: cfg, db: db, hub: hub, limit: newThrottle(), gameUpdates: updates{game: true}}
 	s.maps.srv = s
 	s.backups = backups{srv: s, dir: backupState}
+	s.mods.srv = s
 	s.messages = messages{srv: s, turn: map[string]int{}, sent: map[string]time.Time{}, firsts: map[uint32]bool{}}
 	if err := s.messages.load(); err != nil {
 		return err
@@ -205,6 +206,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.recoverGame()
 	go s.backups.watch(ctx)
 	go s.messages.watch(ctx)
+	go s.mods.recover(ctx)
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0 (2026-12-25)
+
+* New page Mods, a manager of mods (NewGRF): the list for new maps with its order and settings of each mod, files on
+  the server, upload of own .grf, .tar and .zip files, and download from BaNaNaS, the official catalogue of OpenTTD,
+  with everything a mod needs
+* Every list of mods is tried in a separate copy of the game first, so a broken mod does not end the server
+* Experimental: change mods of the running game. The game is saved, changed and tried in a separate copy, then loaded.
+  If the server does not keep it running, the previous game comes back
+* The map and the live game on the web work with mods. The map did not find mods of the server before
+
 ## 1.8.2 (2026-12-25)
 
 * The message Game paused is sent just before a pause made on the web, so it can be a newspaper or a window too.

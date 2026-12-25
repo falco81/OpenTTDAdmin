@@ -149,6 +149,7 @@ func (m *mapper) create(ctx context.Context) (_ *mapPicture, err error) {
 	workers := max(1, min(4, runtime.NumCPU()-1))
 	socket := filepath.Join(p.dir, "socket")
 	os.WriteFile(filepath.Join(p.dir, "openttd.cfg"), []byte("[misc]\ngraphicsset = OpenGFX\nlanguage = english.lng\n[gui]\nautosave_on_exit = false\n"), 0600)
+	linkContent(s.cfg, p.dir)
 	p.cmd = exec.Command(filepath.Join(s.cfg.Renderer, "openttd"), "-c", filepath.Join(p.dir, "openttd.cfg"), "-x", "-X",
 		"-v", "null", "-s", "null", "-m", "null", "-b", "8bpp-optimized", "-I", "OpenGFX", "-g", save)
 	// NewGRF files of the server are found through the working directory.

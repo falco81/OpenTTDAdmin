@@ -103,6 +103,26 @@ var Module = {
 };
 window.onerror = function () { Module.onAbort(); };
 </script>
+<script>
+// The game gets the mods of the server before it starts. They stay in memory only.
+(function () {
+  var configure = Module.openttdConfigure, label = query.get('lang') === 'cs' ? 'Načítám mody' : 'Loading mods';
+  Module.openttdConfigure = function (FS, dir) {
+    configure(FS, dir);
+    Module.addRunDependency('mods');
+    var done = function () { Module.removeRunDependency('mods'); };
+    fetch('/api/mods/client').then(function (r) { return r.ok ? r.json() : []; }).then(function (list) {
+      if (!list.length) return;
+      try { FS.mkdir('/newgrf'); } catch (e) {}
+      return list.reduce(function (before, m, i) {
+        return before.then(function () { show(label, (i + 1) + ' / ' + list.length); return fetch('/api/mods/client/file?key=' + encodeURIComponent(m.key)); })
+          .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+          .then(function (b) { if (b) FS.writeFile('/newgrf/' + m.key.replace('|', '-') + '.grf', new Uint8Array(b)); });
+      }, Promise.resolve());
+    }).catch(function (e) { console.warn(e); }).then(done);
+  };
+})();
+</script>
 {{{ SCRIPT }}}
 </body>
 </html>

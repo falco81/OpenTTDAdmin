@@ -40,6 +40,7 @@ type server struct {
 	status      status
 	backups     backups
 	messages    messages
+	mods        mods
 	quit        func() // ends the service, systemd starts it again
 }
 
@@ -130,6 +131,13 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/update", s.auth(s.getUpdate))
 	m.HandleFunc("POST /api/update", s.auth(s.postUpdate))
 
+	m.HandleFunc("GET /api/mods", s.auth(s.getMods))
+	m.HandleFunc("POST /api/mods", s.auth(s.postMods))
+	m.HandleFunc("GET /api/mods/running", s.auth(s.getRunningMods))
+	m.HandleFunc("GET /api/mods/catalogue", s.auth(s.getModCatalogue))
+	m.HandleFunc("PUT /api/mods/file", s.auth(s.uploadMod))
+	m.HandleFunc("GET /api/mods/client", s.auth(s.getClientMods))
+	m.HandleFunc("GET /api/mods/client/file", s.auth(s.getClientMod))
 	m.HandleFunc("GET /api/messages", s.auth(s.getMessages))
 	m.HandleFunc("POST /api/messages", s.auth(s.postMessages))
 	m.HandleFunc("GET /api/backups", s.auth(s.getBackups))
@@ -349,6 +357,9 @@ func (s *server) postService(w http.ResponseWriter, r *http.Request, a *Admin) {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
+	if in.Action != "start" && s.mods.changing(w) {
+		return
+	}
 	s.log(a, "service", "%s", in.Action)
 	if in.Action != "start" {
 		s.messages.beforeStop(r.Context())
@@ -480,6 +491,15 @@ func (s *server) postAction(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	s.log(a, in.Action, "%s", cmd)
+	if in.Action == "newgame" {
+		if s.mods.changing(w) {
+			return
+		}
+		if err := s.mods.prepareNew(r.Context()); err != nil {
+			modFail(w, err)
+			return
+		}
+	}
 	if in.Action == "pause" {
 		s.messages.beforePause(r.Context())
 	}
@@ -647,7 +667,7 @@ func (s *server) getSaves(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		}
 		for _, e := range es {
 			fi, err := e.Info()
-			if err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".sav") || e.Name() == loadSlot+".sav" || e.Name() == mapSlot+".sav" || e.Name() == exportSlot+".sav" {
+			if err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".sav") || e.Name() == loadSlot+".sav" || e.Name() == mapSlot+".sav" || e.Name() == exportSlot+".sav" || e.Name() == modsSlot+".sav" {
 				continue
 			}
 			out = append(out, saveInfo{Name: e.Name(), Auto: auto, Size: fi.Size(), Time: fi.ModTime().UTC()})
@@ -693,6 +713,9 @@ func (s *server) postSave(w http.ResponseWriter, r *http.Request, a *Admin) {
 		}
 		s.log(a, "delete_save", "%s", in.Name)
 	case "load":
+		if s.mods.changing(w) {
+			return
+		}
 		// A dedicated server silently starts a new random map when a file turns out
 		// to be unreadable, so only complete files may ever reach it.
 		if err := waitComplete(r.Context(), p); err != nil {

@@ -20,9 +20,10 @@ const ICONS = {
   players: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.500a3.5 3.5 0 0 1 0 6.500M18.5 14.500c2 .8 3 2.7 3 5.5', companies: 'M4 20V9l6-4v15M10 20V9h10v11M3 20h18M14 13h2M14 16.500h2',
   world: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', eye: 'M2 12s3.500-6 10-6 10 6 10 6-3.500 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', eyeoff: 'M3 3l18 18M10 6.200A9.500 9.500 0 0 1 12 6c6.500 0 10 6 10 6a17 17 0 0 1-3 3.600M6.500 7.500C3.500 9.300 2 12 2 12s3.500 6 10 6c1.700 0 3.200-.4 4.500-1', more: 'M5 12h.01M12 12h.01M19 12h.01', pause: 'M8 5v14M16 5v14', play: 'M7 5l12 7-12 7z',
   chat: 'M4 5h16v11H10l-5 4v-4H4z', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', saves: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 5h18v14H3zM7 9.500l3 2.5-3 2.500M12.5 15H17',
+  mods: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', up: 'M12 19V6M6.500 11.500 12 6l5.500 5.500', down: 'M12 5v13M6.500 12.500 12 18l5.500-5.500',
   records: 'M6 3h9l4 4v14H6zM9 11h7M9 14.500h7M9 18h4', admins: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', updates: 'M12 4v11M7.500 10.500 12 15l4.500-4.500M4 19h16', menu: 'M4 7h16M4 12h16M4 17h16', theme: 'M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9'
 };
-const VIEWS = ['overview', 'status', 'live', 'map', 'players', 'companies', 'world', 'chat', 'messages', 'settings', 'saves', 'backups', 'console', 'records', 'admins', 'updates'];
+const VIEWS = ['overview', 'status', 'live', 'map', 'players', 'companies', 'world', 'chat', 'messages', 'settings', 'mods', 'saves', 'backups', 'console', 'records', 'admins', 'updates'];
 const HIDDEN_GROUPS = new Set(['STR_CONFIG_SETTING_INTERFACE', 'STR_CONFIG_SETTING_GRAPHICS', 'STR_CONFIG_SETTING_SOUND', 'STR_CONFIG_SETTING_ADVISORS', 'STR_CONFIG_SETTING_LOCALISATION']);
 
 /* ---- helpers ---- */
@@ -333,7 +334,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: async () => { S.bans = S.game.connected ? await api('bans') : []; }, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
-    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate, backups: loadBackups, status: loadStatus, messages: loadMessages
+    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate, backups: loadBackups, status: loadStatus, messages: loadMessages, mods: loadMods
   }[v];
   if (!need) return;
   await need();

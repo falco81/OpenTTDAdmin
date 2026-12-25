@@ -14,6 +14,7 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Messages**: newspapers, windows and chat, templates with colours and pictures in a visual editor, and automatic messages
 * **Chat** with players in both directions, with history
 * **Game settings**: more than 300 settings with descriptions, for the running game and for new maps
+* **Mods**: catalogue of OpenTTD, own files, order and settings, for new maps and as an experiment for the running game
 * **Saved games**: save, load, upload, download, delete, new map
 * **Backups** of everything, locked with a password, to other servers or a folder, by a schedule, with restore
 * **Console**, record of administrator actions, server log, administrator accounts
@@ -203,6 +204,23 @@ which take turns), a template, a way and conditions: number of players, delay, h
 Newspapers and windows need editing to be on. A game loaded before version 1.8.0 has to be saved and loaded once, the
 page offers it. Until then, and in a paused game, messages go to the chat. The message about a pause is sent
 just before the button Pause game stops the game, so it can have a style too.
+
+## Mods
+
+Mods are NewGRF files: vehicles, industries, houses, rails and other things added to the game. The page has four parts:
+
+* **New maps**: mods of every map made with the button New map, their order and the settings of each of them.
+  The list is tried on a small map in a separate copy of the game when it is saved.
+* **Running game** (experimental): OpenTTD cannot change mods while it runs. The game is therefore paused and saved, a
+  separate copy of OpenTTD changes the mods and tries the result, and the server loads it. Players are disconnected
+  for a while. If the server does not keep the changed game running, the previous one is loaded again. It also stays
+  among the saved games as `before-mods`. This needs a server with the same version of OpenTTD as this package.
+* **On the server**: files in `newgrf/` and `content_download/newgrf/` of the game. Own `.grf`, `.tar` and `.zip` files
+  can be uploaded. A file that the running game or new maps use cannot be deleted.
+* **Catalogue**: BaNaNaS, the official catalogue of OpenTTD. The server needs access to `content.openttd.org`, port 3978.
+
+Every player needs the same mods. The game offers to download the ones from the catalogue when connecting. Other files
+have to be given to the players in another way, and they are marked. The live game on the web gets all of them from the server.
 
 ## Status
 

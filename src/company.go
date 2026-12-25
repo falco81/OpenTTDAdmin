@@ -619,6 +619,9 @@ func (s *server) postEditing(w http.ResponseWriter, r *http.Request, a *Admin) {
 		reply(w, map[string]bool{"ok": true})
 		return
 	}
+	if s.mods.changing(w) {
+		return
+	}
 	s.log(a, "enable_editing", "")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 170*time.Second)
 	defer cancel()

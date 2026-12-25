@@ -813,7 +813,7 @@ func (b *backups) gameFiles(autosaves bool) ([]gameFile, error) {
 			n := e.Name()
 			p := filepath.Join(b.srv.saveDir(auto), n)
 			fi, err := os.Stat(p)
-			if err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(strings.ToLower(n), ".sav") || slices.Contains([]string{loadSlot + ".sav", mapSlot + ".sav", backupSlot + ".sav", exportSlot + ".sav"}, n) {
+			if err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(strings.ToLower(n), ".sav") || slices.Contains([]string{loadSlot + ".sav", mapSlot + ".sav", backupSlot + ".sav", exportSlot + ".sav", modsSlot + ".sav"}, n) {
 				continue
 			}
 			name := "openttd/save/" + n
