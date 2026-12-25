@@ -224,6 +224,43 @@ function modCard(x) {
   return h('li', {class: 'mod-card'}, h('button', {type: 'button', class: 'mod-open', 'data-focus': 'mod' + modKey(x), onclick: () => modDetail(x), 'aria-label': `${x.name} – ${t('mod_about')}`}, modPicture(x), h('b', {}, x.name), h('span', {class: 'soft hint'}, `${t('mk_' + x.kind)}${x.regions && x.regions.length ? ' · ' + x.regions.slice(0, 2).map(regionName).join(', ') : ''}`), h('span', {class: 'mod-brief'}, x.text.split('\n').find((l) => /\p{L}{2}/u.test(l)) || '')),
     h('div', {class: 'row nowrap mod-foot'}, h('span', {class: 'soft hint grow'}, size(x.size)), x.old ? h('span', {class: 'tag bad'}, t('mod_old')) : null, stateTag(x), modAction(x)));
 }
+/* ---- pictures of the whole catalogue ---- */
+const picturesRun = () => !!(S.modPics && S.modPics.run && ['list', 'draw'].includes(S.modPics.run.state));
+async function loadPictures() { try { S.modPics = await api('mods/pictures'); } catch (e) { S.modPics = {error: e.message}; } }
+const picturesCount = (r) => t('pic_counts', num(r.made), num(r.none), num(r.failed));
+function picturesProgress(r) {
+  const part = r.state === 'draw' && r.whole ? r.done / r.whole : 0, left = part > 0.02 ? (Date.now() - new Date(r.start)) * (1 / part - 1) / 1000 : 0;
+  return h('div', {class: 'stack', id: 'pic-progress', style: {gap: '7px'}},
+    h('div', {class: 'row nowrap'}, h('b', {class: 'grow pic-now'}, r.state === 'list' ? t('pic_listing') : r.name ? t('pic_drawing', r.name) : t('working')), r.whole ? h('span', {class: 'soft num'}, `${num(r.done)} / ${num(r.whole)} · ${Math.floor(part * 100)} %`) : null),
+    h('div', {class: 'busy-bar', role: 'progressbar', 'aria-label': t('pic_title'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.floor(part * 100))}, h('i', {style: {width: `${Math.max(2, part * 100)}%`}})),
+    h('div', {class: 'soft hint'}, picturesCount(r), r.total ? ` · ${size(r.bytes)} / ${size(r.total)}` : '', left ? ' · ' + t('pic_left', duration(left + 59)) : ''));
+}
+function picturesPanel() {
+  const p = S.modPics, run = p && p.run, busy = picturesRun();
+  const head = h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('pic_title')), busy ? button(t('pic_stop'), act(async () => { await api('mods/pictures', {action: 'stop'}); await loadPictures(); drawView(); }), '', {'data-focus': 'pic-stop'}) : null);
+  if (!p) return h('section', {class: 'sheet'}, head, h('div', {class: 'empty'}, t('loading')));
+  if (p.error) return h('section', {class: 'sheet'}, head, h('div', {class: 'pad'}, h('div', {class: 'note bad'}, p.error)));
+  const o = p.options, list = o.again ? p.again : p.missing, now = list.find((x) => x.limit === o.limit) || list[0];
+  const save = (change) => act(async () => { Object.assign(o, change); await api('mods/pictures', {action: 'options', ...o}); drawView(); })();
+  const last = !run || busy ? null : h('div', {class: run.state === 'failed' ? 'note bad' : 'soft hint'}, `${t('pic_' + run.state)} ${when(run.end)}${run.auto ? ', ' + t('pic_auto') : ''}. ${picturesCount(run)}`, run.error ? h('div', {}, errorText(run)) : null);
+  return h('section', {class: 'sheet'}, head, h('div', {class: 'pad stack', style: {gap: '14px'}},
+    h('div', {}, busy ? null : h('b', {}, t('pic_have', num(p.drawn), num(p.all))), p.none && !busy ? h('span', {class: 'soft'}, ' · ' + t('pic_none', num(p.none))) : null, h('div', {class: 'soft hint'}, t('pic_help'))),
+    busy ? picturesProgress(run) : [
+      h('div', {class: 'row pic-options'}, h('label', {class: 'field'}, t('pic_limit'), h('select', {'data-focus': 'pic-limit', onchange: (e) => save({limit: +e.target.value})}, list.map((x) => h('option', {value: String(x.limit), selected: x.limit === o.limit}, `${x.limit ? t('pic_up_to', x.limit) : t('pic_any')} – ${t('pic_missing', num(x.count), size(x.bytes))}`)))),
+        button(t('pic_start'), act(async () => { await api('mods/pictures', {action: 'start', ...o}); await loadPictures(); drawView(); }), 'go', {disabled: !now.count, 'data-focus': 'pic-start'})),
+      h('label', {class: 'row', style: {justifyContent: 'flex-start', flexWrap: 'nowrap'}}, h('input', {type: 'checkbox', checked: o.again, 'data-focus': 'pic-again', onchange: (e) => save({again: e.target.checked})}), t('pic_again')),
+      now.count ? null : h('div', {class: 'soft'}, t('pic_all_done'))],
+    last,
+    S.update ? h('div', {class: 'stack', style: {gap: '6px'}}, planRow('pictures'), h('div', {class: 'soft hint'}, t('pic_plan_help'), ' ', t('plan_zone', S.update.now, S.update.zone))) : null));
+}
+EVENTS.modpictures = (r) => {
+  if (!S.modPics || !S.modPics.options) return;
+  const was = picturesRun(); S.modPics.run = r;
+  if (S.view !== 'updates') return;
+  const at = $('pic-progress');
+  if (picturesRun() && was && at) { at.replaceWith(picturesProgress(r)); return; }
+  loadPictures().then(() => { if (S.view === 'updates') refreshView(); });
+};
 let searchTimer = null;
 function cataloguePage() {
   const c = S.modCat, f = S.modFilter;

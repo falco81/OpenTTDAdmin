@@ -138,6 +138,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/mods/catalogue", s.auth(s.getModCatalogue))
 	m.HandleFunc("PUT /api/mods/file", s.auth(s.uploadMod))
 	m.HandleFunc("GET /api/mods/picture", s.auth(s.getModPicture))
+	m.HandleFunc("GET /api/mods/pictures", s.auth(s.getModPictures))
+	m.HandleFunc("POST /api/mods/pictures", s.auth(s.postModPictures))
 	m.HandleFunc("GET /api/mods/compat", s.auth(s.getModCompat))
 	m.HandleFunc("GET /api/mods/client", s.auth(s.getClientMods))
 	m.HandleFunc("GET /api/mods/client/file", s.auth(s.getClientMod))

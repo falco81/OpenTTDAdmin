@@ -334,7 +334,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: async () => { S.bans = S.game.connected ? await api('bans') : []; }, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
-    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate, backups: loadBackups, status: loadStatus, messages: loadMessages, mods: loadMods
+    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, mods: loadMods
   }[v];
   if (!need) return;
   await need();

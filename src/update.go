@@ -526,7 +526,8 @@ func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
 			"version": have, "stable": gameVersionForm.MatchString(have), "client": clientVersion, "job": s.gameUpdates.status(have),
 			"plan": s.db.plan("game"), "found": s.lastCheck(r.Context(), "game"), "backups": backupDir(s.cfg),
 		},
-		"mods": map[string]any{"plan": s.db.plan("mods"), "found": s.lastCheck(r.Context(), "mods")},
+		"pictures": map[string]any{"plan": s.db.plan("pictures")},
+		"mods":     map[string]any{"plan": s.db.plan("mods"), "found": s.lastCheck(r.Context(), "mods")},
 	})
 }
 
@@ -539,7 +540,7 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	game := in.Kind == "game"
-	if !game && in.Kind != "mods" {
+	if !game && in.Kind != "mods" && !(in.Kind == "pictures" && in.Action == "plan") {
 		in.Kind = "app"
 	}
 	switch in.Action {
@@ -565,7 +566,7 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 			oops(w, err)
 			return
 		}
-		s.log(a, "update_plan", "%s: %s %s", map[bool]string{false: "OpenTTDAdmin", true: "OpenTTD"}[game], in.Plan.Every, in.Plan.Time)
+		s.log(a, "update_plan", "%s: %s %s", map[string]string{"app": "OpenTTDAdmin", "game": "OpenTTD", "mods": "mods", "pictures": "pictures of mods"}[in.Kind], in.Plan.Every, in.Plan.Time)
 	case "check":
 		f, err := s.check(r.Context(), in.Kind, false)
 		var e *updateError

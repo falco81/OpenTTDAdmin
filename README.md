@@ -223,7 +223,8 @@ Mods are NewGRF files: vehicles, industries, houses, rails and other things adde
   among the saved games as `before-mods`. This needs a server with the same version of OpenTTD as this package.
 
 The catalogue has no pictures of mods. The server draws them from the mods and keeps them in `/var/lib/OpenTTDAdmin/mods`.
-Mods over 3 MB are downloaded for this only when their details are opened.
+Mods over 3 MB are downloaded for this only when their details are opened. The page Updates can
+draw all missing ones at once, also regularly by a plan. Each mod is downloaded for it and then deleted.
 
 New versions of mods are found with **Check for updates**, or regularly by the plan on the page Updates. An update keeps
 the settings of the mod. The old file stays on the server, because older saved games may need it.

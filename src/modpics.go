@@ -33,6 +33,9 @@ type pictures struct {
 	failed  map[string]time.Time
 	working bool
 	current string
+	run     *pictureRun // the last or current run for the whole catalogue
+	batch   []*catalogueItem
+	bad     int // failures in a row
 }
 
 func picturePath(key, what string) string {
@@ -86,23 +89,36 @@ func (p *pictures) add(key string, force bool) {
 	if len(p.queue) > pictureQueue {
 		p.queue = p.queue[1:]
 	}
+	p.begin()
+}
+
+func (p *pictures) begin() {
 	if !p.working {
 		p.working = true
 		go p.work()
 	}
 }
 
+func (p *pictures) wake() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.begin()
+}
+
 func (p *pictures) work() {
 	for {
 		p.mu.Lock()
-		if len(p.queue) == 0 {
+		key, item := p.next()
+		if key == "" {
 			p.working, p.current = false, ""
 			p.mu.Unlock()
 			return
 		}
-		key := p.queue[len(p.queue)-1]
-		p.queue, p.current = p.queue[:len(p.queue)-1], key
+		p.current = key
 		p.mu.Unlock()
+		if item != nil {
+			p.change(func(r *pictureRun) { r.Name = item.Name })
+		}
 		err := p.draw(key)
 		state := p.state(key)
 		p.mu.Lock()
@@ -117,6 +133,10 @@ func (p *pictures) work() {
 		}
 		p.mu.Unlock()
 		p.srv.hub.broadcast("modpicture", map[string]string{"key": key, "state": state})
+		if item != nil {
+			p.drawn(item, state, err)
+			time.Sleep(100 * time.Millisecond) // leave some time to the game and to the catalogue
+		}
 	}
 }
 
@@ -155,6 +175,9 @@ func (p *pictures) draw(key string) error {
 		if item == nil {
 			return codeError("mod_gone")
 		}
+		if err := roomFor(item.Size); err != nil {
+			return err
+		}
 		if _, err := fetchContent(ctx, item, grf); err != nil {
 			return err
 		}
@@ -181,6 +204,7 @@ func (p *pictures) draw(key string) error {
 	if err := os.Rename(out+"-l.png", picturePath(key, "-l.png")); err != nil {
 		return err
 	}
+	os.Remove(picturePath(key, ".none"))
 	return os.Rename(out+"-s.png", picturePath(key, "-s.png"))
 }
 

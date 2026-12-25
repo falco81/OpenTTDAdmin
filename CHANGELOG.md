@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0 (2026-12-25)
+
+* Page Updates: pictures of all mods in the catalogue can be drawn at once, with a progress bar: only missing ones and new versions,
+  up to a chosen size of mods. It goes on after a restart of the service
+* The same by a plan, every day or once a week
+* Pictures of versions that are no longer in the catalogue are deleted
+
 ## 1.10.0 (2026-12-25)
 
 * New look of the catalogue of mods: categories, countries, popular mods first, obsolete ones hidden, details of each mod
