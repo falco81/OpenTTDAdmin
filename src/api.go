@@ -39,6 +39,7 @@ type server struct {
 	open        openCompanies
 	status      status
 	backups     backups
+	messages    messages
 	quit        func() // ends the service, systemd starts it again
 }
 
@@ -128,6 +129,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/update", s.auth(s.getUpdate))
 	m.HandleFunc("POST /api/update", s.auth(s.postUpdate))
 
+	m.HandleFunc("GET /api/messages", s.auth(s.getMessages))
+	m.HandleFunc("POST /api/messages", s.auth(s.postMessages))
 	m.HandleFunc("GET /api/backups", s.auth(s.getBackups))
 	m.HandleFunc("POST /api/backups", s.auth(s.postBackups))
 	m.HandleFunc("POST /api/backups/upload", s.auth(s.uploadBackup))
@@ -222,6 +225,7 @@ func (s *server) recordChat(m ChatMessage) {
 		log.Printf("chat history: %v", err)
 	}
 	s.hub.broadcast("chat", m)
+	s.messages.chat(m)
 }
 
 func (s *server) getChat(w http.ResponseWriter, r *http.Request, _ *Admin) {
@@ -345,6 +349,9 @@ func (s *server) postService(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	s.log(a, "service", "%s", in.Action)
+	if in.Action != "start" {
+		s.messages.beforeStop(r.Context())
+	}
 	// The game saves itself while stopping, which can take a while on large maps.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 150*time.Second)
 	defer cancel()

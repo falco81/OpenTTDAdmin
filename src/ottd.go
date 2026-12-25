@@ -67,6 +67,8 @@ type Client struct {
 	Company int    `json:"company"` // 1-based, 255 for spectators
 	Web     bool   `json:"web"`
 	Key     string `json:"key"` // public key, known shortly after the player joined
+
+	joined bool // has the map and sees the game
 }
 
 // Company is the live state of one company.
@@ -102,6 +104,7 @@ type GameInfo struct {
 	Date      string `json:"date"`
 	Paused    bool   `json:"paused"`
 	Script    bool   `json:"script"` // the game script for company changes answers
+	Styled    bool   `json:"styled"` // and it can show messages with styles
 	Loads     int    `json:"loads"`  // grows with every loaded or new game
 }
 
@@ -133,6 +136,7 @@ type Game struct {
 	lastDate  time.Time
 	clients   map[uint32]*Client
 	companies map[int]*Company
+	closed    map[int]int // companies that ended and why, 2 is bankruptcy
 
 	wmu  sync.Mutex
 	conn net.Conn
@@ -150,7 +154,7 @@ type Game struct {
 func newGame(addr string, password func() (string, error), hub *Hub) *Game {
 	return &Game{addr: addr, password: password, hub: hub,
 		onChat: func(ChatMessage) {}, onClient: func(Client) {}, onClosed: func(int, string) {}, isOpen: func(int, string) bool { return false },
-		clients: map[uint32]*Client{}, companies: map[int]*Company{}, scriptJobs: map[int]*scriptJob{}}
+		clients: map[uint32]*Client{}, companies: map[int]*Company{}, closed: map[int]int{}, scriptJobs: map[int]*scriptJob{}}
 }
 
 type reader struct {
@@ -248,7 +252,7 @@ func (g *Game) run(ctx context.Context) {
 		}
 		g.mu.Lock()
 		wasUp := g.info.Connected
-		g.info.Connected, g.info.Error, g.info.Paused, g.info.Script = false, msg, false, false
+		g.info.Connected, g.info.Error, g.info.Paused, g.info.Script, g.info.Styled = false, msg, false, false, false
 		g.clients, g.companies = map[uint32]*Client{}, map[int]*Company{}
 		g.mu.Unlock()
 		g.failJob()
@@ -404,7 +408,7 @@ func (g *Game) handle(t int, r *reader) {
 			}
 		}()
 	case srvNewGame:
-		g.info.Script = false
+		g.info.Script, g.info.Styled = false, false
 		g.info.Loads++
 		g.clients, g.companies = map[uint32]*Client{}, map[int]*Company{}
 	case srvDate:
@@ -418,7 +422,7 @@ func (g *Game) handle(t int, r *reader) {
 		c.Web = c.IP == "127.0.0.1" || c.IP == "::1"
 		if c.ID != 1 {
 			if old := g.clients[c.ID]; old != nil {
-				c.Key = old.Key
+				c.Key, c.joined = old.Key, old.joined
 			}
 			g.clients[c.ID] = c
 			if g.onClient != nil {
@@ -429,6 +433,7 @@ func (g *Game) handle(t int, r *reader) {
 		id := r.u32()
 		go g.send(pkt(admPoll).u8(1).u32(id))
 		if c := g.clients[id]; c != nil {
+			c.joined = true
 			event = &ChatMessage{Kind: "join", Author: c.Name}
 		}
 		changed = false
@@ -472,6 +477,7 @@ func (g *Game) handle(t int, r *reader) {
 		c.Bankrupt = r.u8()
 	case srvCompanyDel:
 		id := r.u8() + 1
+		g.closed[id] = r.u8()
 		if c := g.companies[id]; c != nil && g.onClosed != nil {
 			go g.onClosed(id, fmt.Sprintf("%d/%d", g.info.Seed, c.Founded))
 		}
@@ -695,6 +701,20 @@ func (g *Game) tell(id uint32, text string) {
 	g.send(pkt(admChat).u8(5).u8(2).u32(id).str(text))
 }
 
+// announce writes to the chat as the server itself. Actions: 3 everyone, 4 a company, 5 one player.
+func (g *Game) announce(action, dest int, id uint32, text string) error {
+	return g.send(pkt(admChat).u8(action).u8(dest).u32(id).str(text))
+}
+
+// takeClosed returns the companies that ended since the last call.
+func (g *Game) takeClosed() map[int]int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := g.closed
+	g.closed = map[int]int{}
+	return out
+}
+
 func (g *Game) setKey(id uint32, key string) {
 	g.mu.Lock()
 	if c := g.clients[id]; c != nil {
@@ -720,13 +740,16 @@ func (g *Game) fromScript(b []byte) {
 		Rows  []json.RawMessage
 		End   bool
 		Error *string
+
+		Version int
 	}
 	if json.Unmarshal(b, &m) != nil {
 		return
 	}
 	g.mu.Lock()
-	news := !g.info.Script
+	news := !g.info.Script || m.Version >= 2 && !g.info.Styled
 	g.info.Script = true
+	g.info.Styled = g.info.Styled || m.Version >= 2
 	g.mu.Unlock()
 	if news {
 		g.publish()

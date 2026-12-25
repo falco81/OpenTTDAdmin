@@ -13,7 +13,7 @@ const S = {
 // The colours OpenTTD uses for companies, in its own order.
 const LIVERY = ['#1c4a8c', '#4c8d5c', '#d4708c', '#e8c030', '#c4242c', '#3c9cd8', '#4c9c24', '#345c1c', '#2c78dc', '#d0805c', '#686ca4', '#7454c8', '#f49018', '#80604c', '#8c8c8c', '#e4e4e4'];
 const ICONS = {
-  status: 'M3 12h4l3-7 4 14 3-7h4', backups: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', close: 'M6 6l12 12M18 6L6 18', folder: 'M3 6h6l2 2h10v11H3z', network: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  messages: 'M3 5h15v14H5a2 2 0 0 1-2-2zM18 9h3v8a2 2 0 0 1-2 2M6 8h9v4H6zM6 15h9', status: 'M3 12h4l3-7 4 14 3-7h4', backups: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', close: 'M6 6l12 12M18 6L6 18', folder: 'M3 6h6l2 2h10v11H3z', network: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   lock: 'M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3', terminal: 'M3 5h18v14H3zM7 9.500l3 2.5-3 2.500M12.5 15H17', share: 'M4 5h16v10H4zM9 19h6M12 15v4',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1', check: 'M5 12.500l4.500 4.500L19 7.500',
   overview: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z', live: 'M4 5h16v11H4zM9 20h6M10.5 8.5v4l3.5-2z', map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
@@ -22,7 +22,7 @@ const ICONS = {
   chat: 'M4 5h16v11H10l-5 4v-4H4z', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', saves: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 5h18v14H3zM7 9.500l3 2.5-3 2.500M12.5 15H17',
   records: 'M6 3h9l4 4v14H6zM9 11h7M9 14.500h7M9 18h4', admins: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', updates: 'M12 4v11M7.500 10.500 12 15l4.500-4.500M4 19h16', menu: 'M4 7h16M4 12h16M4 17h16', theme: 'M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9'
 };
-const VIEWS = ['overview', 'status', 'live', 'map', 'players', 'companies', 'world', 'chat', 'settings', 'saves', 'backups', 'console', 'records', 'admins', 'updates'];
+const VIEWS = ['overview', 'status', 'live', 'map', 'players', 'companies', 'world', 'chat', 'messages', 'settings', 'saves', 'backups', 'console', 'records', 'admins', 'updates'];
 const HIDDEN_GROUPS = new Set(['STR_CONFIG_SETTING_INTERFACE', 'STR_CONFIG_SETTING_GRAPHICS', 'STR_CONFIG_SETTING_SOUND', 'STR_CONFIG_SETTING_ADVISORS', 'STR_CONFIG_SETTING_LOCALISATION']);
 
 /* ---- helpers ---- */
@@ -216,15 +216,16 @@ function openSocket() {
   };
 }
 const EVENTS = {
+  messages() { if (S.view === 'messages') loadMessages().then(() => { if (S.view === 'messages' && !S.tpl && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); },
   backups() { loadBackups().then(() => { if (S.view === 'backups') refreshView(); }).catch(() => {}); },
   updates() { loadUpdate().then(() => { if (S.view === 'updates') refreshView(); }).catch(() => {}); },
   state(d) {
-    const was = S.game.connected, editing = S.game.script;
+    const was = S.game.connected, editing = S.game.script, styled = S.game.styled;
     S.game = d.game; S.clients = d.clients; S.companies = d.companies;
     refreshTop(); if (S.view === 'live') drawLiveBar();
     if (was !== S.game.connected) { loadView().catch(() => {}); drawView(); return; }
     if (S.view === 'companies' && !S.pick && S.companies.length) loadView().catch(() => {});
-    if (['overview', 'players', 'companies'].includes(S.view) || editing !== S.game.script) refreshView();
+    if (['overview', 'players', 'companies'].includes(S.view) || editing !== S.game.script || styled !== S.game.styled) refreshView();
     if (editing !== S.game.script && S.game.script) loadView().catch(() => {});
   },
   chat(m) {
@@ -332,7 +333,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: async () => { S.bans = S.game.connected ? await api('bans') : []; }, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
-    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate, backups: loadBackups, status: loadStatus
+    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate, backups: loadBackups, status: loadStatus, messages: loadMessages
   }[v];
   if (!need) return;
   await need();

@@ -278,6 +278,8 @@ copy_game_script() {
     local dir=$openttd_dir/game/OpenTTDAdmin
     install -d -m 0755 -o "$user" -g "$group" "$openttd_dir/game" "$dir"
     install -m 0644 -o "$user" -g "$group" "$here"/gamescript/*.nut "$dir/"
+    install -d -m 0755 -o "$user" -g "$group" "$dir/lang"
+    install -m 0644 -o "$user" -g "$group" "$here"/gamescript/lang/*.txt "$dir/lang/"
 }
 
 firewall_file() { # firewall_file FILE TEST_COMMAND SERVICE NETWORK...

@@ -74,6 +74,17 @@ type status struct {
 	watched time.Time // when somebody last looked at the page
 }
 
+// speed is the current speed of the game in percent.
+func (s *status) speed() (float64, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.now == nil {
+		return 0, false
+	}
+	v, ok := s.now.Values["speed"]
+	return v, ok
+}
+
 // procRoot is replaced by the tests.
 var procRoot = "/proc"
 

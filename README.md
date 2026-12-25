@@ -10,7 +10,8 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Status**: performance of the game and of the server, with charts for up to 90 days
 * **Players**: kick, ban, move, rename, choose the companies they may join
 * **Companies**: money, loan, name, colours, vehicles, passwords, access, development over 90 days, delete
-* **World**: towns, industries, stations, signs, land, newspapers
+* **World**: towns, industries, stations, signs, land
+* **Messages**: newspapers, windows and chat, templates with colours and pictures in a visual editor, and automatic messages
 * **Chat** with players in both directions, with history
 * **Game settings**: more than 300 settings with descriptions, for the running game and for new maps
 * **Saved games**: save, load, upload, download, delete, new map
@@ -180,6 +181,27 @@ game script cannot be edited. Building and changing land costs the companies not
 Changes are carried out in the running game at once and all players see them. Nothing is loaded from
 a save, so nobody loses progress. The game goes back only when a save is loaded on the page Saved
 games.
+
+## Messages
+
+**Send**: a newspaper, a window that stays open until the player closes it, or plain chat, to everyone, one company
+or one player (a newspaper cannot go to one player). Choose a template and see the message before it is sent.
+
+**Templates** are edited straight in a picture of the newspaper: four fonts and the colours of the game, its icons of
+vehicles, pictures and big lettering made of characters. `{text}` marks the place of the message, other values such as
+`{server}`, `{player}` or `{year}` are filled in when it is sent. The game does not allow own images.
+
+**Automatic** messages are sent by the server when something happens. All are off at first. Each has a text (or more,
+which take turns), a template, a way and conditions: number of players, delay, how often at most.
+
+* Players: connected, first visit, left, number of players reached, a word written in the chat
+* Companies: founded, value or number of vehicles reached, new leader, in debt, bankrupt, closed
+* World: results of the year, a certain year, population of a town
+* Times: every so many minutes, at a time of chosen days, a day of the year
+* Server: stopping or restarting from the web interface, slow game, paused, going on
+
+Newspapers and windows need editing to be on. A game loaded before version 1.8.0 has to be saved and loaded once, the
+page offers it. Until then, and in a paused game, messages go to the chat.
 
 ## Status
 

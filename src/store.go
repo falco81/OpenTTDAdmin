@@ -167,6 +167,20 @@ var migrations = [][]string{
 			data MEDIUMTEXT NOT NULL,
 			KEY (kind, id))`,
 	},
+	{
+		`CREATE TABLE message_templates (
+			id CHAR(12) PRIMARY KEY,
+			created DATETIME(6) NOT NULL,
+			data MEDIUMTEXT NOT NULL)`,
+		`CREATE TABLE message_rules (
+			id CHAR(12) PRIMARY KEY,
+			created DATETIME(6) NOT NULL,
+			data MEDIUMTEXT NOT NULL)`,
+		`CREATE TABLE message_log (
+			id BIGINT AUTO_INCREMENT PRIMARY KEY,
+			time DATETIME NOT NULL,
+			data TEXT NOT NULL)`,
+	},
 }
 
 // dataSource describes the connection. With parse, times are read as times and not as texts.

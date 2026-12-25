@@ -4,8 +4,12 @@
  */
 function min(a, b) { return a < b ? a : b; }
 
+/* Tells the web interface what this script can do. 2: messages with styles. */
+const SCRIPT_VERSION = 2;
+
 class OpenTTDAdmin extends GSController {
 	requests = null; ///< Requests that wait for their turn.
+	windows = 0;     ///< Number of the last window shown to a player.
 	jobs = null;     ///< Slow work on many vehicles, done one vehicle at a time.
 
 	constructor() {
@@ -17,7 +21,7 @@ class OpenTTDAdmin extends GSController {
 	function Load(version, data) {}
 
 	function Start() {
-		GSAdmin.Send({ hello = 1 });
+		GSAdmin.Send({ hello = 1, version = SCRIPT_VERSION });
 		while (true) {
 			this.ReadEvents();
 			if (this.requests.len() > 0) {
@@ -28,7 +32,7 @@ class OpenTTDAdmin extends GSController {
 				} catch (e) {
 					error = "script: " + e;
 				}
-				GSAdmin.Send({ id = r.id, end = true, error = error });
+				GSAdmin.Send({ id = r.id, end = true, error = error, version = SCRIPT_VERSION });
 			} else if (this.jobs.len() > 0) {
 				this.WorkOnJob();
 			} else {
@@ -46,11 +50,38 @@ class OpenTTDAdmin extends GSController {
 		}
 	}
 
+	/**
+	 * Shows a text with styles. Its pieces are pairs of a style (STR_T.. in the language file) and a text.
+	 * It goes to the windows of some players, or as a newspaper to one company or to everyone.
+	 */
+	function Message(r) {
+		while (r.pieces.len() % 3 != 0) r.pieces.append([0, ""]);
+		local text = GSText(GSText["STR_M" + r.pieces.len() / 3]);
+		for (local i = 0; i < r.pieces.len(); i += 3) {
+			local group = GSText(GSText.STR_G);
+			for (local j = i; j < i + 3; j++) group.AddParam(GSText(GSText["STR_T" + r.pieces[j][0]], r.pieces[j][1]));
+			text.AddParam(group);
+		}
+		if ("clients" in r) {
+			local error = null;
+			foreach (c in r.clients) {
+				this.windows = (this.windows + 1) % 65536;
+				if (GSClient.ResolveClientID(c) == GSClient.CLIENT_INVALID) continue; // left in the meantime
+				local e = this.Check(GSGoal.QuestionClient(this.windows, c, text, GSGoal.QT_INFORMATION, GSGoal.BUTTON_CLOSE));
+				if (e != null) error = e;
+			}
+			return error;
+		}
+		local company = r.company == 0 ? GSCompany.COMPANY_INVALID : r.company - 1;
+		return this.Check(GSNews.Create(GSNews.NT_GENERAL, text, company, GSNews.NR_NONE, 0));
+	}
+
 	/** Result of a game command: null or the reason of the refusal. */
 	function Check(ok) { return ok ? null : GSError.GetLastErrorString(); }
 
 	function Handle(r) {
 		if (r.op == "ping") return null;
+		if (r.op == "message") return this.Message(r);
 		if (r.op.len() > 6 && r.op.slice(0, 6) == "world_") return this.World(r, r.op.slice(6));
 		local company = r.company - 1;
 		if (GSCompany.ResolveCompanyID(company) == GSCompany.COMPANY_INVALID) return "no_company";

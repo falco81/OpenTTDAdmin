@@ -14,7 +14,7 @@ Under the GPL, version 2:
 | Changes to OpenTTD | `client/pre.js`, `client/shell.html`, `client/openttd.patch`, `renderer/` | here |
 | OpenGFX graphics | inside both programs | [OpenGFX](https://github.com/OpenTTD/OpenGFX) |
 | Names and descriptions of settings | `src/web/static/settings.json`, `tools/data` | generated from OpenTTD |
-| Font OpenTTD Sans | `src/web/static/fonts` | [OpenTTD-TTF](https://github.com/zephyris/openttd-ttf) |
+| Fonts OpenTTD Sans, Serif, Mono and Small | `src/web/static/fonts` | [OpenTTD-TTF](https://github.com/zephyris/openttd-ttf) |
 
 Libraries of the web service, each with its license in `src/vendor`:
 

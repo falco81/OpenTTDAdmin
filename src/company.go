@@ -70,8 +70,12 @@ func (s *server) rememberPlayer(ctx context.Context, c Client) {
 		return
 	}
 	s.game.setKey(c.ID, key)
-	if _, err := s.db.db.Exec(`INSERT INTO players (pubkey,name,seen) VALUES (?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),seen=VALUES(seen)`, key, c.Name, time.Now().UTC()); err != nil {
+	if res, err := s.db.db.Exec(`INSERT INTO players (pubkey,name,seen) VALUES (?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),seen=VALUES(seen)`, key, c.Name, time.Now().UTC()); err != nil {
 		log.Printf("players: %v", err)
+	} else if n, err := res.RowsAffected(); err == nil && n == 1 { // two when the row was there
+		s.messages.mu.Lock()
+		s.messages.firsts[c.ID] = true
+		s.messages.mu.Unlock()
 	}
 	if err := s.syncOpen(ctx); err != nil {
 		log.Printf("open companies: %v", err)
@@ -610,7 +614,8 @@ func (s *server) postEditing(w http.ResponseWriter, r *http.Request, a *Admin) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if s.game.snapshot().Game.Script {
+	// A game keeps the script it was loaded with. After an update of OpenTTDAdmin it may be an older one.
+	if s.game.snapshot().Game.Styled {
 		reply(w, map[string]bool{"ok": true})
 		return
 	}
@@ -625,10 +630,10 @@ func (s *server) postEditing(w http.ResponseWriter, r *http.Request, a *Admin) {
 		loadFail(w, err)
 		return
 	}
-	for i := 0; i < 90 && !s.game.snapshot().Game.Script; i++ {
+	for i := 0; i < 90 && !s.game.snapshot().Game.Styled; i++ {
 		time.Sleep(time.Second)
 	}
-	if !s.game.snapshot().Game.Script {
+	if !s.game.snapshot().Game.Styled {
 		fail(w, http.StatusConflict, "script_silent")
 		return
 	}

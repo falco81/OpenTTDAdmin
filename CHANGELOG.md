@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0 (2026-12-25)
+
+* New page Messages: newspapers, windows and chat for everyone, one company or one player, with a preview
+* Templates of messages with a visual editor: fonts, colours and icons of the game, pictures and big lettering made
+  of characters, values such as the name of the player. Nine templates to start with
+* Automatic messages for 22 events of players, companies, the world, the clock and the server, each with its own
+  text, template and conditions. All are off until they are switched on
+* History of sent messages
+* Newspapers with a look need the running game to be saved and loaded once, the page Messages offers it
+
 ## 1.7.0 (2026-12-25)
 
 * New page Backups. One file locked with a password (AES-256) holds the data of OpenTTDAdmin, the configuration of

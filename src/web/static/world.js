@@ -41,11 +41,6 @@ const stationItems = (o) => [o.n,
 const signItems = (o) => [o.n || t('sign'),
   [t('show_on_map'), () => showOnMap(o.x, o.y)], null, [t('rename'), () => askText('sign_name', o.i, t('rename_title', o.n), o.n)], [t('remove'), () => change('sign_remove', {item: o.i}), 'bad']];
 
-async function sendNews() {
-  if (!needEditing()) return;
-  const r = await ask({title: t('news'), help: t('news_help'), ok: t('send'), fields: h('label', {class: 'field'}, t('message'), h('textarea', {name: 'value', maxlength: '200', rows: '3', required: true}))});
-  if (r) { await api('world', {op: 'news', value: r.value}); toast(t('news_sent')); }
-}
 PAGES.world = () => {
   const k = S.worldTab, rows = S.world[k];
   const text = (key, label, get) => [key, label, 'text', get], count = (key, label, get, show) => [key, label, 'num', get, show || num];
@@ -57,6 +52,6 @@ PAGES.world = () => {
   }[k];
   const find = h('input', {type: 'search', id: 'world-find', placeholder: t('search_name'), 'aria-label': t('search_name'), value: S.worldFind, oninput: (e) => { S.worldFind = e.target.value; const p = e.target.selectionStart; drawView(); $('world-find').focus(); $('world-find').setSelectionRange(p, p); }});
   const q = plainText(S.worldFind.trim());
-  return [header(t('world'), S.game.script ? button(t('news'), act(sendNews), '', {'data-focus': 'news'}) : null), offlineNote(), editingNote(), S.game.script ? h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('div', {class: 'grow'}, segment(k, WORLD_TABS.map((x) => [x, t(x)]), (v) => { S.worldTab = v; drawView(); loadView().catch(report); })), find, button(t('refresh'), act(loadView), 'small', {'data-focus': 'wref'})),
+  return [header(t('world'), button(t('news'), () => { S.msgTab = 'send'; S.msg.via = 'news'; go('messages'); }, '', {'data-focus': 'news'})), offlineNote(), editingNote(), S.game.script ? h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('div', {class: 'grow'}, segment(k, WORLD_TABS.map((x) => [x, t(x)]), (v) => { S.worldTab = v; drawView(); loadView().catch(report); })), find, button(t('refresh'), act(loadView), 'small', {'data-focus': 'wref'})),
     rows ? dataTable(k, q ? rows.filter((o) => plainText(o.n).includes(q)) : rows, setup[0], setup[1], setup[2]) : h('div', {class: 'empty'}, t('working'))) : null];
 };
