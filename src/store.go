@@ -118,6 +118,42 @@ var migrations = [][]string{
 			pubkey CHAR(64) NOT NULL,
 			PRIMARY KEY (company, era, pubkey))`,
 	},
+	{
+		`CREATE TABLE status_history (
+			time DATETIME PRIMARY KEY,
+			speed FLOAT NULL,
+			speed_min FLOAT NULL,
+			tick FLOAT NULL,
+			tick_max FLOAT NULL,
+			t_station FLOAT NULL,
+			t_train FLOAT NULL,
+			t_road FLOAT NULL,
+			t_ship FLOAT NULL,
+			t_aircraft FLOAT NULL,
+			t_land FLOAT NULL,
+			t_link FLOAT NULL,
+			t_script FLOAT NULL,
+			players FLOAT NULL,
+			vehicles FLOAT NULL,
+			game_cpu FLOAT NULL,
+			game_mem DOUBLE NULL,
+			cpu FLOAT NULL,
+			cpu_max FLOAT NULL,
+			cpu_wait FLOAT NULL,
+			cpu_steal FLOAT NULL,
+			load1 FLOAT NULL,
+			mem DOUBLE NULL,
+			swap DOUBLE NULL,
+			disk DOUBLE NULL,
+			disk_read FLOAT NULL,
+			disk_write FLOAT NULL,
+			net_in FLOAT NULL,
+			net_out FLOAT NULL,
+			app_cpu FLOAT NULL,
+			app_mem DOUBLE NULL,
+			db_cpu FLOAT NULL,
+			db_mem DOUBLE NULL)`,
+	},
 }
 
 func openStore(ctx context.Context, c DBConfig) (*store, error) {
@@ -329,6 +365,7 @@ func (s *store) history(hours int) ([]StatPoint, error) {
 func (s *store) cleanup() {
 	now := time.Now().UTC()
 	s.db.Exec(`DELETE FROM sessions WHERE expires<?`, now)
+	s.db.Exec(`DELETE FROM status_history WHERE time<?`, now.AddDate(0, 0, -90))
 	s.db.Exec(`DELETE FROM company_stats WHERE time<?`, now.AddDate(0, 0, -90))
 	s.db.Exec(`DELETE FROM chat WHERE time<?`, now.AddDate(-1, 0, 0))
 	s.db.Exec(`DELETE FROM audit WHERE time<?`, now.AddDate(-1, 0, 0))

@@ -13,6 +13,7 @@ const S = {
 // The colours OpenTTD uses for companies, in its own order.
 const LIVERY = ['#1c4a8c', '#4c8d5c', '#d4708c', '#e8c030', '#c4242c', '#3c9cd8', '#4c9c24', '#345c1c', '#2c78dc', '#d0805c', '#686ca4', '#7454c8', '#f49018', '#80604c', '#8c8c8c', '#e4e4e4'];
 const ICONS = {
+  status: 'M3 12h4l3-7 4 14 3-7h4',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1', check: 'M5 12.500l4.500 4.500L19 7.500',
   overview: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z', live: 'M4 5h16v11H4zM9 20h6M10.5 8.5v4l3.5-2z', map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
   players: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.500a3.5 3.5 0 0 1 0 6.500M18.5 14.500c2 .8 3 2.7 3 5.5', companies: 'M4 20V9l6-4v15M10 20V9h10v11M3 20h18M14 13h2M14 16.500h2',
@@ -20,7 +21,7 @@ const ICONS = {
   chat: 'M4 5h16v11H10l-5 4v-4H4z', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', saves: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 5h18v14H3zM7 9.500l3 2.5-3 2.500M12.5 15H17',
   records: 'M6 3h9l4 4v14H6zM9 11h7M9 14.500h7M9 18h4', admins: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', updates: 'M12 4v11M7.500 10.500 12 15l4.500-4.500M4 19h16', menu: 'M4 7h16M4 12h16M4 17h16', theme: 'M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9'
 };
-const VIEWS = ['overview', 'live', 'map', 'players', 'companies', 'world', 'chat', 'settings', 'saves', 'console', 'records', 'admins', 'updates'];
+const VIEWS = ['overview', 'status', 'live', 'map', 'players', 'companies', 'world', 'chat', 'settings', 'saves', 'console', 'records', 'admins', 'updates'];
 const HIDDEN_GROUPS = new Set(['STR_CONFIG_SETTING_INTERFACE', 'STR_CONFIG_SETTING_GRAPHICS', 'STR_CONFIG_SETTING_SOUND', 'STR_CONFIG_SETTING_ADVISORS', 'STR_CONFIG_SETTING_LOCALISATION']);
 
 /* ---- helpers ---- */
@@ -325,7 +326,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: async () => { S.bans = S.game.connected ? await api('bans') : []; }, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
-    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate
+    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate, status: loadStatus
   }[v];
   if (!need) return;
   await need();

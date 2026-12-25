@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0 (2026-12-25)
+
+* New page Status: speed of the game, computing time per tick and what it is spent on, processor and memory
+  of the game, the server, OpenTTDAdmin and MariaDB, system load, disks and network
+* Charts for 1 hour, 24 hours, 7 days and 90 days, and a table with the average and the extremes. One
+  point is stored every minute and kept for 90 days
+
 ## 1.4.2 (2026-12-25)
 
 * A running update shows its progress clearly: finished steps are ticked, the current one is highlighted and

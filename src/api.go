@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/zlib"
 	"context"
 	"encoding/json"
@@ -34,6 +35,7 @@ type server struct {
 
 	updates updates
 	open    openCompanies
+	status  status
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -82,6 +84,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /ws/game", s.auth(s.gameTunnel))
 	m.HandleFunc("GET /api/chat", s.auth(s.getChat))
 	m.HandleFunc("POST /api/chat", s.auth(s.postChat))
+	m.HandleFunc("GET /api/status", s.auth(s.getStatus))
+	m.HandleFunc("GET /api/status/history", s.auth(s.getStatusHistory))
 	m.HandleFunc("GET /api/history", s.auth(s.getHistory))
 	m.HandleFunc("GET /api/audit", s.auth(s.getAudit))
 	m.HandleFunc("GET /api/log", s.auth(s.getLog))
@@ -284,14 +288,21 @@ func (s *server) getAudit(w http.ResponseWriter, r *http.Request, _ *Admin) {
 func (s *server) getLog(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, "journalctl", "-u", s.cfg.Service, "-n", "300", "--no-pager", "-o", "short-iso").Output()
+	b, err := exec.CommandContext(ctx, "journalctl", "-u", s.cfg.Service, "-n", "1500", "--no-pager", "-o", "short-iso").Output()
 	if err != nil {
 		oops(w, fmt.Errorf("journalctl: %w", err))
 		return
 	}
+	b = ownQuestions.ReplaceAll(b, nil)
 	// Console commands are logged by the game; never show passwords passed that way.
+	if l := bytes.SplitAfter(b, []byte("\n")); len(l) > 301 {
+		b = bytes.Join(l[len(l)-301:], nil)
+	}
 	reply(w, map[string]string{"text": chatPassword.ReplaceAllString(secretArg.ReplaceAllString(string(b), "${1}…"), "${1} …")})
 }
+
+// ownQuestions are the lines the page Status causes, see askGame.
+var ownQuestions = regexp.MustCompile(`(?m)^.*Rcon command from 'OpenTTDAdmin'[^\n]*: fps\r?(?:\n|\z)`)
 
 var chatPassword = regexp.MustCompile(`(?i)(!(?:join|password)) [^\n]+`)
 

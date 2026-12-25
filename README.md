@@ -7,6 +7,7 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Live game**: the OpenTTD client itself in the browser, as a spectator or playing for any company
 * **Map**: the whole map in the real graphics of the game, with operations on the right mouse button
 * **Overview**: server state, start, stop, restart, pause, save
+* **Status**: performance of the game and of the server, with charts for up to 90 days
 * **Players**: kick, ban, move, rename, choose the companies they may join
 * **Companies**: money, loan, name, colours, vehicles, passwords, access, development over 90 days, delete
 * **World**: towns, industries, stations, signs, land, newspapers
@@ -103,6 +104,15 @@ game script cannot be edited. Building and changing land costs the companies not
 Changes are carried out in the running game at once and all players see them. Nothing is loaded from
 a save, so nobody loses progress. The game goes back only when a save is loaded on the page Saved
 games.
+
+## Status
+
+The server is measured every 10 seconds, and the average of each minute is kept for 90 days. The most
+important figure is the **game speed**. OpenTTD computes the game in one thread, so it can be slow
+although the processor of the server has cores to spare. If computing one tick takes longer than the
+limit, about 27 ms, the game slows down for everybody. The list of what the game computes shows the cause,
+usually trains or road vehicles. While the game is paused or stopped its figures are not measured, and
+the charts have a gap there.
 
 ## Who may join a company
 
