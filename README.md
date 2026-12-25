@@ -212,6 +212,10 @@ limit, about 27 ms, the game slows down for everybody. The list of what the game
 usually trains or road vehicles. While the game is paused or stopped its figures are not measured, and
 the charts have a gap there.
 
+**Export data** downloads a ZIP file with all measurements, settings of the game, numbers of vehicles, processes and
+logs, made to be given to somebody who looks for the cause of a problem. Passwords, keys and network addresses are
+left out, names of players and their chat stay in the logs. The running game is added only when you tick it.
+
 ## Who may join a company
 
 Since OpenTTD 15 a company accepts only players whose key it has stored. All others see a padlock,

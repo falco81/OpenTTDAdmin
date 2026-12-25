@@ -72,6 +72,7 @@ type status struct {
 	mu      sync.RWMutex
 	now     *statusNow
 	watched time.Time // when somebody last looked at the page
+	recent  []recentSample
 }
 
 // speed is the current speed of the game in percent.
@@ -341,7 +342,7 @@ func (p *sampler) sample(ctx context.Context) *statusNow {
 	n.Values, n.Cores = v, []float64{}
 
 	if snap := p.s.game.snapshot(); snap.Game.Connected {
-		v["players"] = float64(len(snap.Clients))
+		v["players"], v["vehicles"] = float64(len(snap.Clients)), 0
 		for _, c := range snap.Companies {
 			for _, k := range c.Vehicles {
 				v["vehicles"] += float64(k)
@@ -545,6 +546,7 @@ func (s *server) watchStatus(ctx context.Context) {
 		}
 		s.status.mu.Lock()
 		s.status.now = n
+		s.status.remember(n)
 		s.status.mu.Unlock()
 		if t := n.Time.UTC().Truncate(time.Minute); !t.Equal(m.start) {
 			if len(m.n) > 0 {

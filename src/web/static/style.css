@@ -155,7 +155,7 @@ tr[data-pick]{cursor:pointer}tr[data-pick]:hover td{background:var(--sunk)}tr.on
 .chart-head{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;padding:0 16px}
 .chart-head h3{margin:0;font:600 15px var(--body)}
 .legend{display:flex;gap:14px;margin-left:auto;font-size:13px}
-.key{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+i.key{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 .key.s1{background:var(--s1)}.key.s2{background:var(--s2)}
 .chart .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .chart .line.s1{stroke:var(--s1)}.chart .line.s2{stroke:var(--s2)}.chart .point.s1{fill:var(--s1)}.chart .point.s2{fill:var(--s2)}
@@ -242,7 +242,7 @@ td.num .icon.more{vertical-align:middle}
 .secrets dt{color:var(--soft)}.secrets dd{margin:0;grid-column:2/-1;display:grid;grid-template-columns:subgrid}
 .secret.grow .hidden-value{flex:1}
 .secret .icon svg{width:18px;height:18px}
-.key .hidden-value{font-size:13px}
+.key .hidden-value{font-size:13px;min-width:17ch}
 .key-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:9px 16px;border-top:1px solid var(--line);border-left:4px solid var(--act)}
 .key-row.temporary{border-left:4px dashed var(--amber)}
 .key-row>.grow{min-width:0;flex-basis:240px}

@@ -137,6 +137,21 @@ function figureTable(n) {
     }))));
 }
 
+/** One file with all measurements, to be given to somebody who looks for the cause of a problem. */
+async function exportStatus() {
+  const d = await ask({title: t('st_export'), help: t('st_export_help'), ok: t('download'), fields: S.game.connected ? h('label', {class: 'row'}, h('input', {type: 'checkbox', name: 'save'}), h('span', {class: 'grow', style: {flexBasis: '240px'}}, t('st_export_save'))) : null});
+  if (!d) return;
+  toast(t('st_export_wait'));
+  let r;
+  try { r = await fetch('/api/status/export' + (d.save ? '?save=1' : '')); } catch (e) { throw new ApiError(t('e_network')); }
+  if (!r.ok) throw new ApiError(errorText(await r.json().catch(() => ({error: 'network'}))));
+  let b;
+  try { b = await r.blob(); } catch (e) { throw new ApiError(t('e_network')); }
+  const url = URL.createObjectURL(b), name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+  h('a', {href: url, download: name ? name[1] : 'openttd-performance.zip'}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 PAGES.status = () => {
   const n = S.status, d = S.statusHistory;
   if (!n || !d) return [header(t('status')), h('div', {class: 'empty'}, t(S.status === null && d ? 'status_measuring' : 'working'))];
@@ -145,7 +160,7 @@ PAGES.status = () => {
   const facts = (list) => h('dl', {class: 'facts pad'}, list.filter(Boolean).map(([k, x]) => [h('dt', {}, t(k)), h('dd', {}, x)]));
   const box = (title, ...kids) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t(title))), kids);
   const pick = (value) => { S.statusHours = value; drawView(); const view = $('view'); view.classList.add('stale'); loadHistory().then(drawView).catch(report).finally(() => view.classList.remove('stale')); };
-  return [header(t('status')), h('div', {class: 'stack status'}, statusTiles(n),
+  return [header(t('status'), button(t('st_export'), act(exportStatus), '', {'data-focus': 'export'})), h('div', {class: 'stack status'}, statusTiles(n),
     h('div', {class: 'row'}, h('span', {class: 'soft'}, t('period')), segment(hours, STATUS_HOURS.map(([x, k]) => [x, t(k)]), pick)),
     box('st_game', h('div', {class: 'charts'},
       timeChart({title: t('st_speed'), note: t('st_speed_note'), series: [['speed', avg], ['speed_min', t('fig_min')]], fmt: percent, top: 120, limit: [100, t('st_full_speed')]}),

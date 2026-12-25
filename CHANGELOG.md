@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.1 (2026-12-25)
+
+* Page Status: Export data downloads one file with all measurements, settings, processes and logs for looking for
+  the cause of a slow game. Passwords, keys and addresses are left out, the running game is added only when asked for
+* Public keys of players were squeezed into one character per line
+* The chart of vehicles shows zero, not missing data, while there is no company
+
 ## 1.8.0 (2026-12-25)
 
 * New page Messages: newspapers, windows and chat for everyone, one company or one player, with a preview

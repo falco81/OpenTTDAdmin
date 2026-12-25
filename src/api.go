@@ -90,6 +90,7 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/chat", s.auth(s.getChat))
 	m.HandleFunc("POST /api/chat", s.auth(s.postChat))
 	m.HandleFunc("GET /api/status", s.auth(s.getStatus))
+	m.HandleFunc("GET /api/status/export", s.auth(s.getStatusExport))
 	m.HandleFunc("GET /api/status/history", s.auth(s.getStatusHistory))
 	m.HandleFunc("GET /api/history", s.auth(s.getHistory))
 	m.HandleFunc("GET /api/audit", s.auth(s.getAudit))
@@ -643,7 +644,7 @@ func (s *server) getSaves(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		}
 		for _, e := range es {
 			fi, err := e.Info()
-			if err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".sav") || e.Name() == loadSlot+".sav" || e.Name() == mapSlot+".sav" {
+			if err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".sav") || e.Name() == loadSlot+".sav" || e.Name() == mapSlot+".sav" || e.Name() == exportSlot+".sav" {
 				continue
 			}
 			out = append(out, saveInfo{Name: e.Name(), Auto: auto, Size: fi.Size(), Time: fi.ModTime().UTC()})
