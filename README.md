@@ -1,0 +1,190 @@
+# OpenTTDAdmin
+
+Web administration for an OpenTTD dedicated server, with the real game running live in the browser.
+
+## Features
+
+* **Live game**: the OpenTTD client itself in the browser, as a spectator or playing for any company
+* **Map**: the whole map in the real graphics of the game, with operations on the right mouse button
+* **Overview**: server state, start, stop, restart, pause, save
+* **Players**: kick, ban, move, rename, choose the companies they may join
+* **Companies**: money, loan, name, colours, vehicles, passwords, access, development over 90 days, delete
+* **World**: towns, industries, stations, signs, land, newspapers
+* **Chat** with players in both directions, with history
+* **Game settings**: more than 300 settings with descriptions, for the running game and for new maps
+* **Saved games**: save, load, upload, download, delete, new map
+* **Console**, record of administrator actions, server log, administrator accounts
+* **Updates** from the web interface, signed and with automatic return to the previous version
+* English and Czech, switched instantly without reloading
+
+## Requirements
+
+* AlmaLinux, Rocky Linux or RHEL 9 on x86_64, with systemd
+* OpenTTD 16.0 dedicated server running as a systemd service under its own user
+* About 100 MB of free memory plus MariaDB, and about 300 MB more while somebody looks at the map
+
+The live game and the map need exactly the OpenTTD version the package was built for (16.0).
+
+## Installation
+
+Download the newest package from the directory [release](release), then as root:
+
+    tar xzf OpenTTDAdmin-VERSION.tar.gz
+    cd OpenTTDAdmin-VERSION
+    ./install
+
+The installer asks for the web address, the OpenTTD directory, the first administrator and the
+firewall. It installs nginx and MariaDB, creates the database and a self-signed certificate,
+and starts the service `openttdadmin`.
+
+    ./install --help       all options
+    ./install --upgrade    offline upgrade, see below
+
+## Updates
+
+### From the web interface
+
+Open **Updates** and press **Check for updates**. All newer versions are offered with their changes.
+The game server keeps running and players notice nothing. The server needs access to the internet
+(HTTPS to `raw.githubusercontent.com`). A new release can take about five minutes to appear.
+
+The page also contains the address of the release directory. Change it only if the releases move.
+
+Every release is signed with an Ed25519 key. The public key is part of the installed program, and
+nothing is installed unless the signatures of the list of releases, of the package and of the
+checksums inside it are valid.
+
+Updates from the web interface are available since version 1.2.0. Upgrade older versions by hand once.
+
+### By hand, offline
+
+Unpack the new package and run as root:
+
+    ./install --upgrade
+
+It asks nothing and does not check the signature, only whether the package is complete. This way
+always works, also after the release key has been replaced. To check a package yourself:
+
+    openssl pkeyutl -verify -rawin -pubin -inkey src/release.pub \
+        -in OpenTTDAdmin-VERSION.tar.gz -sigfile OpenTTDAdmin-VERSION.tar.gz.sig
+
+Both ways keep settings, database, certificate and administrators. The previous program, database and
+system files are backed up first and restored if anything fails.
+
+## Certificate
+
+Replace these files and reload nginx:
+
+    /etc/OpenTTDAdmin/tls/server.crt    certificate including intermediate certificates
+    /etc/OpenTTDAdmin/tls/server.key    private key
+    systemctl reload nginx
+
+## Administration
+
+Create an administrator or reset a forgotten password:
+
+    /opt/OpenTTDAdmin/bin/openttdadmin set-password NAME
+
+Type the password and press Enter. Service and log:
+
+    systemctl status openttdadmin
+    journalctl -u "openttdadmin-update@*"
+    journalctl -u openttdadmin
+
+## Editing companies and the world
+
+OpenTTD has no console commands for this, so a small game script (`game/OpenTTDAdmin` in the
+OpenTTD directory) carries the changes out. A running game cannot start a script. Therefore press
+**Turn on editing** on the page Companies once per map: the game is saved, the script is added to the
+save, and the game is loaded again. Players are disconnected for a moment. The script stays part of
+the game, also after restarts, and changes nothing on its own. A game that already uses another
+game script cannot be edited. Building and changing land costs the companies nothing.
+
+## Access by key
+
+A player who is not connected can be given access to a company with the public key. It is in the file
+`secrets.cfg` on the computer of the player (Windows: `Documents\OpenTTD`), on the line
+`client_public_key`. The line `client_secret_key` must stay secret. For a connected player no key is
+needed, tick the companies on the page Players.
+
+## Company passwords
+
+OpenTTD 15 removed company passwords, access is granted to the key of a player instead. OpenTTDAdmin
+brings passwords back through the chat. A player presses Ctrl+Shift+Enter in the game, which writes to
+the server only, and types:
+
+    !join NUMBER PASSWORD       join a company, access is then stored for this player
+    !password NEW NEW           set the password of the own company
+    !help                       show the commands
+
+After 8 wrong passwords within 10 minutes further attempts from that address are refused.
+
+## How it works
+
+    browser --https--> nginx --> openttdadmin (127.0.0.1:8090) --> OpenTTD admin port 3977
+                                     |                         \-> OpenTTD game port 3979 (live game)
+                                     \-> MariaDB (local socket)
+
+* The admin password is read from `secrets.cfg` of OpenTTD, so it is never stored twice.
+* Settings changed for the running game are stored in MariaDB and restored whenever the game server
+  starts or loads another game. Settings marked "stored" are kept this way. Click the mark to stop it.
+  A value changed elsewhere, for example in the console, returns to the stored one at the next start.
+* Settings for new maps are kept by OpenTTD in `openttd.cfg`.
+* Before another save is loaded, the running game is saved as `before-load`. Incomplete files are
+  refused, because OpenTTD would silently start a new random map.
+* The map is drawn by a second copy of OpenTTD (`renderer/openttd`) from a fresh save of the running
+  game. It opens no network port and ends 15 minutes after the last visit.
+* The service runs as the user of the game server. A polkit rule lets it start, stop and restart
+  only that one service, and start its own updates.
+* An update runs as root in the unit `openttdadmin-update@VERSION.service`. The web service passes only
+  the version number, the unit downloads and verifies the release itself.
+* History is kept for 90 days (companies) and one year (chat and administrator actions).
+
+## Security notes
+
+* Only signed-in administrators can use the interface, including the live game. Every administrator
+  has full control over the game server, including its console.
+* Passwords are stored as Argon2id hashes. Repeated failed sign-ins are blocked for 10 minutes.
+* Company passwords are readable by administrators and therefore stored in clear text in the database.
+  They also pass through the system log of the game when players type them. The web hides them there.
+* Every time an administrator displays a stored server password, this is recorded.
+* Keep the admin port 3977 closed in the firewall.
+* A join password set in the interface is passed through the game console and appears in the system log.
+* Players in the browser client share the address 127.0.0.1, so they can be kicked but not banned.
+
+## Files
+
+    /opt/OpenTTDAdmin                             program and web files
+    /etc/OpenTTDAdmin                             configuration and certificate
+    <OpenTTD directory>/game/OpenTTDAdmin         game script for editing
+    /etc/nginx/conf.d/OpenTTDAdmin.conf           web server
+    /etc/systemd/system/openttdadmin.service      service
+    /etc/systemd/system/openttdadmin-update@.service   updates
+    /var/lib/OpenTTDAdmin                         state of the last update
+    /etc/polkit-1/rules.d/50-OpenTTDAdmin.rules   permission to control the game server
+
+## Development
+
+    cd src && go vet . && go test .     tests of the web service
+    ./build.sh                          unsigned package in dist/
+    tools/release.sh --help             signed release in release/
+
+`client/README.md` and `renderer/README.md` describe how to compile the two OpenTTD programs.
+`build.sh` takes them from the newest package in `release/` when they are not there.
+
+## Removal
+
+    systemctl disable --now openttdadmin
+    rm -rf /opt/OpenTTDAdmin /etc/OpenTTDAdmin /var/lib/OpenTTDAdmin /etc/systemd/system/openttdadmin*.service \
+           /etc/polkit-1/rules.d/50-OpenTTDAdmin.rules /etc/nginx/conf.d/OpenTTDAdmin.conf
+    systemctl daemon-reload; systemctl reload nginx
+    mariadb -e "DROP DATABASE openttdadmin; DROP USER 'openttdadmin'@'localhost'"
+
+Also remove `game/OpenTTDAdmin` from the OpenTTD directory (games then continue without editing) and
+the lines marked `#OpenTTDAdmin` from `/etc/sysconfig/iptables` and `ip6tables`.
+
+## License
+
+MIT, see [LICENSE.md](LICENSE.md). The included parts of OpenTTD and OpenGFX stay under the GNU General
+Public License, version 2, see [THIRD-PARTY.md](THIRD-PARTY.md). A package also contains the complete
+source in the directory `source`.

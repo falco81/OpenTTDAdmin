@@ -1,0 +1,36 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -373,7 +373,7 @@
+     add_definitions(-s DISABLE_EXCEPTION_CATCHING=0)
+ 
+     # Export functions to Javascript.
+-    target_link_libraries(WASM::WASM INTERFACE "-s EXPORTED_FUNCTIONS='[\"_main\", \"_em_openttd_add_server\"]' -s EXPORTED_RUNTIME_METHODS='[\"cwrap\", \"HEAPU8\"]'")
++    target_link_libraries(WASM::WASM INTERFACE "-s EXPORTED_FUNCTIONS='[\"_main\", \"_em_openttd_add_server\", \"_em_openttd_goto\"]' -s EXPORTED_RUNTIME_METHODS='[\"cwrap\", \"HEAPU8\"]'")
+ 
+     # Preload all the files we generate during build.
+     # As we do not compile with FreeType / FontConfig, we also have no way to
+--- a/src/network/network.cpp
++++ b/src/network/network.cpp
+@@ -41,6 +41,9 @@
+ #include <charconv>
+ 
+ #include "table/strings.h"
++
++#include "../map_func.h"
++#include "../viewport_func.h"
+ 
+ #include "../safeguards.h"
+ 
+@@ -1355,5 +1358,12 @@
+ 	NetworkAddServer(connection_string, false, true);
+ }
+ 
++/* Added by OpenTTDAdmin: show a tile chosen on the web map. */
++void CDECL em_openttd_goto(int x, int y)
++{
++	if (_game_mode != GameMode::Normal || !IsInsideMM(x, 1, Map::MaxX()) || !IsInsideMM(y, 1, Map::MaxY())) return;
++	ScrollMainWindowToTile(TileXY(x, y));
++}
++
+ }
+ #endif

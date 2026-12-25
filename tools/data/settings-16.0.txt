@@ -1,0 +1,459 @@
+[2026-12-25 16:45:56] dbg: [net:3] Starting dedicated server, version 16.0
+[2026-12-25 16:45:56] dbg: [net:3] Starting network
+[2026-12-25 16:45:56] dbg: [net:3] Initializing UDP listeners
+[2026-12-25 16:45:56] dbg: [net:3] Network online, multiplayer available
+[2026-12-25 16:45:56] dbg: [net:3] Detected broadcast addresses:
+[2026-12-25 16:45:56] dbg: [net:3] Using certificate file: /etc/ssl/certs/ca-certificates.crt
+[2026-12-25 16:45:56] dbg: [net:3] Using certificate path: none
+OpenTTD Game Console Revision 7 - 16.0
+------------------------------------
+use "help" for more information.
+
+[2026-12-25 16:45:57] dbg: [net:3] Initializing UDP listeners
+[2026-12-25 16:45:57] dbg: [net:3] Initializing UDP listeners
+[2026-12-25 16:45:57] dbg: [net:0] Could not create tcp IPv6 socket: Address family not supported by protocol
+[2026-12-25 16:45:57] dbg: [net:3] Listening on 0.0.0.0:3979 (IPv4)
+[2026-12-25 16:45:57] dbg: [net:0] Could not create tcp IPv6 socket: Address family not supported by protocol
+[2026-12-25 16:45:57] dbg: [net:3] Listening on 0.0.0.0:3977 (IPv4)
+[2026-12-25 16:45:57] dbg: [net:0] Could not create udp IPv6 socket: Address family not supported by protocol
+[2026-12-25 16:45:57] dbg: [net:3] Listening on 0.0.0.0:3979 (IPv4)
+[2026-12-25 16:45:57] dbg: [net:3] Network revision name: 16.0
+‎*** Game unpaused (waiting for link graph update)
+[2026-12-25 16:45:58] dbg: [net:0] Failed to resolve DNS for coordinator.openttd.org:3976
+[2026-12-25 16:46:00] dbg: [net:1] Connection with Game Coordinator lost; reconnecting...
+[2026-12-25 16:46:00] dbg: [net:0] Failed to resolve DNS for coordinator.openttd.org:3976
+[2026-12-25 16:46:04] dbg: [net:1] Connection with Game Coordinator lost; reconnecting...
+[2026-12-25 16:46:04] dbg: [net:0] Failed to resolve DNS for coordinator.openttd.org:3976
+'BaseMusic::ini_set' is an unknown setting.
+'BaseSounds::ini_set' is an unknown setting.
+'_allow_hidpi_window' is an unknown setting.
+'_company_manager_face' is an unknown setting.
+'_config_language_file' is an unknown setting.
+'_cur_resolution' is an unknown setting.
+'_display_opt' is an unknown setting.
+'_facility_display_opt' is an unknown setting.
+'_fcsettings.global_aa' is an unknown setting.
+'_fcsettings.large.font' is an unknown setting.
+'_fcsettings.large.size' is an unknown setting.
+'_fcsettings.medium.font' is an unknown setting.
+'_fcsettings.medium.size' is an unknown setting.
+'_fcsettings.mono.font' is an unknown setting.
+'_fcsettings.mono.size' is an unknown setting.
+'_fcsettings.prefer_sprite' is an unknown setting.
+'_fcsettings.small.font' is an unknown setting.
+'_fcsettings.small.size' is an unknown setting.
+'_fullscreen' is an unknown setting.
+'_gui_scale_cfg' is an unknown setting.
+'_ini_blitter' is an unknown setting.
+'_ini_musicdriver' is an unknown setting.
+'_ini_sounddriver' is an unknown setting.
+'_ini_videodriver' is an unknown setting.
+'_invisibility_opt' is an unknown setting.
+'_keyboard_opt[0]' is an unknown setting.
+'_keyboard_opt[1]' is an unknown setting.
+'_old_diff_custom' is an unknown setting.
+'_old_diff_level' is an unknown setting.
+'_old_units' is an unknown setting.
+'_old_vds.servint_aircraft' is an unknown setting.
+'_old_vds.servint_ispercent' is an unknown setting.
+'_old_vds.servint_roadveh' is an unknown setting.
+'_old_vds.servint_ships' is an unknown setting.
+'_old_vds.servint_trains' is an unknown setting.
+[2026-12-25 16:46:12] dbg: [net:1] Connection with Game Coordinator lost; reconnecting...
+[2026-12-25 16:46:12] dbg: [net:0] Failed to resolve DNS for coordinator.openttd.org:3976
+'_rightclick_emulate' is an unknown setting.
+'_savegame_format' is an unknown setting.
+'_screenshot_format_name' is an unknown setting.
+'_settings_client.gui.last_newgrf_count' is an unknown setting.
+'_sprite_cache_size' is an unknown setting.
+'_support8bpp' is an unknown setting.
+'_transparency_lock' is an unknown setting.
+'_transparency_opt' is an unknown setting.
+'_video_hw_accel' is an unknown setting.
+'_video_vsync' is an unknown setting.
+'_window_maximize' is an unknown setting.
+Current value for 'ai.ai_disable_veh_aircraft' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'ai.ai_disable_veh_roadveh' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'ai.ai_disable_veh_ship' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'ai.ai_disable_veh_train' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'ai.ai_in_multiplayer' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'construction.autoslope' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'construction.build_object_frame_burst' is '2048' (min: 0, max: 32768, def: 2048).
+Current value for 'construction.build_object_per_64k_frames' is '2097152' (min: 0, max: 1073741824, def: 2097152).
+Current value for 'construction.build_on_slopes' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'construction.clear_frame_burst' is '4096' (min: 0, max: 32768, def: 4096).
+Current value for 'construction.clear_per_64k_frames' is '4194304' (min: 0, max: 1073741824, def: 4194304).
+Current value for 'construction.command_pause_level' is '1' (min: 0, max: 3, def: 1).
+Current value for 'construction.crossing_with_competitor' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'construction.extra_dynamite' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'construction.extra_tree_placement' is '2' (min: 0, max: 3, def: 2).
+Current value for 'construction.freeform_edges' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'construction.industry_platform' is '1' (min: 0, max: 4, def: 1).
+Current value for 'construction.map_height_limit' is '15' (min: (0) 15, max: 255, def: 0).
+Current value for 'construction.max_bridge_height' is '12' (min: 1, max: 255, def: 12).
+Current value for 'construction.max_bridge_length' is '64' (min: 1, max: 4096, def: 64).
+Current value for 'construction.max_tunnel_length' is '64' (min: 1, max: 4096, def: 64).
+Current value for 'construction.raw_industry_construction' is '1' (min: 0, max: 2, def: 0).
+Current value for 'construction.road_stop_on_competitor_road' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'construction.road_stop_on_town_road' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'construction.terraform_frame_burst' is '4096' (min: 0, max: 32768, def: 4096).
+Current value for 'construction.terraform_per_64k_frames' is '4194304' (min: 0, max: 1073741824, def: 4194304).
+Current value for 'construction.train_signal_side' is '1' (min: 0, max: 2, def: 1).
+Current value for 'construction.tree_frame_burst' is '4096' (min: 0, max: 32768, def: 4096).
+Current value for 'construction.tree_per_64k_frames' is '4194304' (min: 0, max: 1073741824, def: 4194304).
+'difficulty.competitor_intelligence' is an unknown setting.
+Current value for 'difficulty.competitor_speed' is '4' (min: 0, max: 4, def: 2).
+'difficulty.competitor_start_time' is an unknown setting.
+Current value for 'difficulty.competitors_interval' is '10' (min: 0, max: 500, def: 10).
+Current value for 'difficulty.construction_cost' is '0' (min: 0, max: 2, def: 0).
+Current value for 'difficulty.disasters' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'difficulty.economy' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'difficulty.industry_density' is '4' (min: 0, max: 6, def: 4).
+Current value for 'difficulty.infinite_money' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'difficulty.initial_interest' is '2' (min: 2, max: 4, def: 2).
+'difficulty.line_reverse_mode' is an unknown setting.
+Current value for 'difficulty.max_loan' is '500000' (min: (0) 10000, max: 2000000000, def: 300000).
+Current value for 'difficulty.max_no_competitors' is '0' (min: 0, max: 14, def: 0).
+Current value for 'difficulty.number_towns' is '2' (min: 0, max: 4, def: 2).
+Current value for 'difficulty.quantity_sea_lakes' is '2' (min: 0, max: 4, def: 0).
+Current value for 'difficulty.subsidy_duration' is '1' (min: (0) 0, max: 5000, def: 1).
+Current value for 'difficulty.subsidy_multiplier' is '1' (min: 0, max: 3, def: 2).
+Current value for 'difficulty.terrain_type' is '2' (min: 0, max: 5, def: 1).
+Current value for 'difficulty.town_council_tolerance' is '0' (min: 0, max: 3, def: 0).
+Current value for 'difficulty.train_flip_reverse_allowed' is 'all' (min: 0, max: 2, def: 0).
+Current value for 'difficulty.vehicle_breakdowns' is '0' (min: 0, max: 2, def: 1).
+Current value for 'difficulty.vehicle_costs' is '2' (min: 0, max: 2, def: 0).
+Current value for 'economy.allow_town_level_crossings' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.allow_town_roads' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.bribe' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.cargo_aging_rate' is '100' (min: (0) 0, max: 250, def: 100).
+Current value for 'economy.dist_local_authority' is '20' (min: 5, max: 60, def: 20).
+Current value for 'economy.exclusive_rights' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.feeder_payment_share' is '75' (min: 0, max: 100, def: 75).
+Current value for 'economy.found_town' is '0' (min: 0, max: 2, def: 0).
+Current value for 'economy.fund_buildings' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.fund_roads' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.give_money' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.industry_cargo_scale' is '100' (min: 15, max: 300, def: 100).
+Current value for 'economy.inflation' is 'true' (min: 0, max: 1, def: 0).
+Current value for 'economy.infrastructure_maintenance' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'economy.initial_city_size' is '1' (min: 1, max: 10, def: 2).
+Current value for 'economy.larger_towns' is '5' (min: (0) 0, max: 255, def: 4).
+Current value for 'economy.minutes_per_calendar_year' is '12' (min: (0) 12, max: 12, def: 12).
+Current value for 'economy.mod_road_rebuild' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'economy.multiple_industry_per_town' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'economy.place_houses' is '0' (min: 0, max: 2, def: 0).
+Current value for 'economy.station_noise_level' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'economy.timekeeping_units' is '0' (min: 0, max: 1, def: 0).
+Current value for 'economy.town_cargo_scale' is '100' (min: 15, max: 300, def: 100).
+Current value for 'economy.town_cargogen_mode' is '0' (min: 0, max: 1, def: 1).
+Current value for 'economy.town_growth_rate' is '1' (min: 0, max: 4, def: 2).
+Current value for 'economy.town_layout' is '0' (min: 0, max: 4, def: 0).
+Current value for 'economy.town_min_distance' is '20' (min: 10, max: 500, def: 20).
+Current value for 'economy.town_noise_population[0]' is '800' (min: 200, max: 65535, def: 800).
+Current value for 'economy.town_noise_population[1]' is '2000' (min: 400, max: 65535, def: 2000).
+Current value for 'economy.town_noise_population[2]' is '4000' (min: 800, max: 65535, def: 4000).
+Current value for 'economy.town_noise_population[3]' is '400' (min: 100, max: 65535, def: 400).
+Current value for 'economy.type' is '1' (min: 0, max: 2, def: 1).
+'engine_renew' is an unknown setting.
+'engine_renew_money' is an unknown setting.
+'engine_renew_months' is an unknown setting.
+Current value for 'game_creation.amount_of_rivers' is '2' (min: 0, max: 3, def: 2).
+Current value for 'game_creation.average_height' is '0' (min: 0, max: 3, def: 0).
+Current value for 'game_creation.custom_industry_number' is '1' (min: 1, max: 64000, def: 1).
+Current value for 'game_creation.custom_sea_level' is '1' (min: 1, max: 90, def: 1).
+Current value for 'game_creation.custom_terrain_type' is '30' (min: 1, max: 255, def: 30).
+Current value for 'game_creation.custom_town_number' is '1' (min: 1, max: 5000, def: 1).
+Current value for 'game_creation.desert_coverage' is '50' (min: 0, max: 100, def: 50).
+Current value for 'game_creation.ending_year' is '2050' (min: (0) 0, max: 4999999, def: 2050).
+Current value for 'game_creation.generation_seed' is '3891680497' (min: 0, max: 4294967295, def: -1).
+Current value for 'game_creation.heightmap_height' is '30' (min: 1, max: 255, def: 30).
+Current value for 'game_creation.heightmap_rotation' is '0' (min: 0, max: 1, def: 0).
+Current value for 'game_creation.land_generator' is '1' (min: 0, max: 1, def: 1).
+Current value for 'game_creation.landscape' is 'temperate' (min: 0, max: 3, def: 0).
+Current value for 'game_creation.map_x' is '8' (min: 6, max: 12, def: 8).
+Current value for 'game_creation.map_y' is '8' (min: 6, max: 12, def: 8).
+Current value for 'game_creation.min_river_length' is '16' (min: 2, max: 255, def: 16).
+Current value for 'game_creation.oil_refinery_limit' is '48' (min: 12, max: 128, def: 32).
+Current value for 'game_creation.river_route_random' is '5' (min: 1, max: 255, def: 5).
+Current value for 'game_creation.se_flat_world_height' is '1' (min: 0, max: 15, def: 1).
+Current value for 'game_creation.snow_coverage' is '40' (min: 0, max: 100, def: 40).
+Current value for 'game_creation.snow_line_height' is '9' (min: 2, max: 253, def: 10).
+Current value for 'game_creation.starting_year' is '1990' (min: 0, max: 5000000, def: 1950).
+Current value for 'game_creation.tgen_smoothness' is '1' (min: 0, max: 3, def: 1).
+Current value for 'game_creation.town_name' is 'english' (min: 0, max: 255, def: 0).
+Current value for 'game_creation.tree_placer' is '2' (min: 0, max: 2, def: 2).
+Current value for 'game_creation.variety' is '0' (min: 0, max: 5, def: 0).
+Current value for 'game_creation.water_border_presets' is '0' (min: 0, max: 2, def: 0).
+Current value for 'game_creation.water_borders' is '0' (min: 0, max: 16, def: 16).
+Current value for 'gui.advanced_vehicle_list' is '1' (min: 0, max: 2, def: 1).
+Current value for 'gui.ai_developer_tools' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.auto_euro' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.auto_remove_signals' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.auto_scrolling' is '0' (min: 0, max: 3, def: 0).
+Current value for 'gui.autosave_interval' is '60' (min: 0, max: 1440, def: 10).
+Current value for 'gui.autosave_on_exit' is 'true' (min: 0, max: 1, def: 0).
+Current value for 'gui.autosave_on_network_disconnect' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.coloured_news_year' is '2000' (min: 0, max: 5000000, def: 2000).
+Current value for 'gui.console_backlog_length' is '100' (min: 10, max: 65500, def: 100).
+Current value for 'gui.console_backlog_timeout' is '100' (min: 10, max: 65500, def: 100).
+Current value for 'gui.cycle_signal_types' is '0' (min: 0, max: 1, def: 0).
+Current value for 'gui.date_format_in_default_names' is 'long' (min: 0, max: 2, def: 2).
+Current value for 'gui.default_rail_road_type' is 'first available' (min: 0, max: 2, def: 0).
+Current value for 'gui.default_signal_type' is '1' (min: 0, max: 5, def: 5).
+Current value for 'gui.developer' is '1' (min: 0, max: 2, def: 1).
+Current value for 'gui.drag_signals_density' is '4' (min: 1, max: 20, def: 4).
+Current value for 'gui.drag_signals_fixed_distance' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.errmsg_duration' is '5' (min: 0, max: 20, def: 5).
+Current value for 'gui.fast_forward_speed_limit' is '2500' (min: (0) 0, max: 50000, def: 2500).
+Current value for 'gui.graph_line_thickness' is '3' (min: 1, max: 5, def: 3).
+Current value for 'gui.hover_delay_ms' is '250' (min: (0) 50, max: 6000, def: 250).
+Current value for 'gui.keep_all_autosave' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.link_terraform_toolbar' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.linkgraph_colours' is '0' (min: 0, max: 3, def: 0).
+Current value for 'gui.liveries' is '2' (min: 0, max: 2, def: 2).
+Current value for 'gui.loading_indicators' is '1' (min: 0, max: 2, def: 1).
+Current value for 'gui.lost_vehicle_warn' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.max_num_autosaves' is '16' (min: 0, max: 255, def: 16).
+Current value for 'gui.measure_tooltip' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.missing_strings_threshold' is '25' (min: 1, max: 255, def: 25).
+Current value for 'gui.network_chat_box_height' is '25' (min: 5, max: 255, def: 25).
+Current value for 'gui.network_chat_box_width_pct' is '40' (min: 10, max: 100, def: 40).
+Current value for 'gui.network_chat_timeout' is '20' (min: 1, max: 65535, def: 20).
+Current value for 'gui.new_nonstop' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'gui.newgrf_default_palette' is '1' (min: 0, max: 1, def: 1).
+Current value for 'gui.newgrf_developer_tools' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.newgrf_show_old_versions' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.news_message_timeout' is '2' (min: 1, max: 255, def: 2).
+Current value for 'gui.old_vehicle_warn' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.order_review_system' is '2' (min: 0, max: 2, def: 1).
+Current value for 'gui.osk_activation' is 'double' (min: 0, max: 3, def: 1).
+Current value for 'gui.pause_on_newgame' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.persistent_buildingtools' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.population_in_label' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.prefer_teamchat' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.quick_goto' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'gui.refresh_rate' is '60' (min: 10, max: 1000, def: 60).
+Current value for 'gui.right_click_wnd_close' is 'no' (min: 0, max: 2, def: 0).
+'gui.right_mouse_btn_emulation' is an unknown setting.
+Current value for 'gui.scale_bevels' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.scenario_developer' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.scroll_mode' is '0' (min: 0, max: 3, def: 2).
+Current value for 'gui.scrollwheel_multiplier' is '5' (min: 1, max: 15, def: 5).
+Current value for 'gui.scrollwheel_scrolling' is '0' (min: 0, max: 2, def: 0).
+Current value for 'gui.semaphore_build_before' is '1950' (min: 0, max: 5000000, def: 1950).
+Current value for 'gui.settings_restriction_mode' is '0' (min: 0, max: 2, def: 0).
+'gui.sg_full_load_any' is an unknown setting.
+'gui.sg_new_nonstop' is an unknown setting.
+Current value for 'gui.show_cargo_in_vehicle_lists' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.show_date_in_logs' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'gui.show_finances' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.show_newgrf_name' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.show_track_reservation' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'gui.signal_gui_mode' is '0' (min: 0, max: 1, def: 0).
+Current value for 'gui.smallmap_land_colour' is '0' (min: 0, max: 2, def: 0).
+Current value for 'gui.smooth_scroll' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'gui.sprite_zoom_min' is '0' (min: 0, max: 2, def: 0).
+Current value for 'gui.starting_colour' is '16' (min: 0, max: 16, def: 16).
+Current value for 'gui.starting_colour_secondary' is '16' (min: 0, max: 16, def: 16).
+Current value for 'gui.station_dragdrop' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.station_gui_group_order' is '0' (min: 0, max: 5, def: 3).
+Current value for 'gui.station_gui_sort_by' is '0' (min: 0, max: 3, def: 0).
+Current value for 'gui.station_gui_sort_order' is '0' (min: 0, max: 1, def: 0).
+Current value for 'gui.station_numtracks' is '1' (min: 1, max: 7, def: 1).
+Current value for 'gui.station_platlength' is '5' (min: 1, max: 7, def: 5).
+Current value for 'gui.station_show_coverage' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.statusbar_pos' is '1' (min: 0, max: 2, def: 1).
+Current value for 'gui.stop_location' is '2' (min: 0, max: 2, def: 1).
+Current value for 'gui.threaded_saves' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.timetable_arrival_departure' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.timetable_mode' is '0' (min: 0, max: 2, def: 0).
+Current value for 'gui.toolbar_dropdown_autoselect' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'gui.toolbar_pos' is '1' (min: 0, max: 2, def: 1).
+Current value for 'gui.vehicle_income_warn' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'gui.window_snap_radius' is '10' (min: (0) 1, max: 32, def: 10).
+Current value for 'gui.window_soft_limit' is '20' (min: (0) 5, max: 255, def: 20).
+Current value for 'gui.zoom_max' is '5' (min: 3, max: 5, def: 5).
+Current value for 'gui.zoom_min' is '0' (min: 0, max: 2, def: 0).
+Current value for 'linkgraph.accuracy' is '16' (min: 2, max: 64, def: 16).
+Current value for 'linkgraph.demand_distance' is '100' (min: 0, max: 255, def: 100).
+Current value for 'linkgraph.demand_size' is '100' (min: 0, max: 100, def: 100).
+Current value for 'linkgraph.distribution_armoured' is '0' (min: 0, max: 2, def: 0).
+Current value for 'linkgraph.distribution_default' is '0' (min: 0, max: 1, def: 0).
+Current value for 'linkgraph.distribution_mail' is '0' (min: 0, max: 2, def: 0).
+Current value for 'linkgraph.distribution_pax' is '0' (min: 0, max: 2, def: 0).
+Current value for 'linkgraph.recalc_interval' is '8' (min: 4, max: 90, def: 8).
+Current value for 'linkgraph.recalc_time' is '32' (min: 1, max: 9000, def: 32).
+Current value for 'linkgraph.short_path_saturation' is '80' (min: 0, max: 250, def: 80).
+Current value for 'locale.currency' is 'EUR' (min: 0, max: 45, def: 0).
+Current value for 'locale.digit_decimal_separator' is ''.
+Current value for 'locale.digit_group_separator' is ''.
+Current value for 'locale.digit_group_separator_currency' is ''.
+Current value for 'locale.units_force' is 'si' (min: 0, max: 2, def: 2).
+Current value for 'locale.units_height' is 'metric' (min: 0, max: 3, def: 1).
+Current value for 'locale.units_power' is 'metric' (min: 0, max: 2, def: 1).
+Current value for 'locale.units_velocity' is 'metric' (min: 0, max: 4, def: 1).
+Current value for 'locale.units_velocity_nautical' is 'metric' (min: 0, max: 4, def: 1).
+Current value for 'locale.units_volume' is 'metric' (min: 0, max: 2, def: 1).
+Current value for 'locale.units_weight' is 'metric' (min: 0, max: 2, def: 1).
+Current value for 'music.effect_vol' is '95' (min: 0, max: 127, def: 100).
+Current value for 'music.music_vol' is '20' (min: 0, max: 127, def: 50).
+Current value for 'music.playing' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'music.playlist' is '0' (min: 0, max: 5, def: 0).
+Current value for 'music.shuffle' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'network.admin_password' is 'komik'.
+Current value for 'network.allow_insecure_admin_login' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'network.autoclean_companies' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'network.autoclean_novehicles' is '0' (min: (0) 0, max: 240, def: 0).
+Current value for 'network.autoclean_protected' is '36' (min: (0) 0, max: 240, def: 36).
+Current value for 'network.bytes_per_frame' is '8' (min: 1, max: 65535, def: 8).
+Current value for 'network.bytes_per_frame_burst' is '256' (min: 1, max: 65535, def: 256).
+Current value for 'network.client_name' is 'Server'.
+Current value for 'network.client_public_key' is '00CF5A23A032545D6962D2D33ADE3D57E0AD50567130DA292FB0565CA55AD476'.
+Current value for 'network.client_secret_key' is 'D6E36E0CBC4B958E1990B6B62A882950A45F6F21830F48432866D338A8A80176'.
+Current value for 'network.commands_per_frame' is '2' (min: 1, max: 65535, def: 2).
+Current value for 'network.commands_per_frame_server' is '16' (min: 1, max: 65535, def: 16).
+Current value for 'network.connect_to_ip' is ''.
+Current value for 'network.frame_freq' is '0' (min: 0, max: 100, def: 0).
+Current value for 'network.last_joined' is ''.
+Current value for 'network.max_clients' is '25' (min: 2, max: 255, def: 25).
+Current value for 'network.max_commands_in_queue' is '16' (min: 1, max: 65535, def: 16).
+Current value for 'network.max_companies' is '15' (min: 1, max: 15, def: 15).
+Current value for 'network.max_download_time' is '1000' (min: 0, max: 32000, def: 1000).
+Current value for 'network.max_init_time' is '100' (min: 0, max: 32000, def: 100).
+Current value for 'network.max_join_time' is '500' (min: 0, max: 32000, def: 500).
+Current value for 'network.max_lag_time' is '500' (min: 0, max: 32000, def: 500).
+Current value for 'network.max_password_time' is '2000' (min: 0, max: 32000, def: 2000).
+Current value for 'network.min_active_clients' is '0' (min: 0, max: 255, def: 0).
+Current value for 'network.participate_survey' is 'ask' (min: 0, max: 2, def: 0).
+Current value for 'network.pause_on_join' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'network.rcon_password' is 'komik'.
+Current value for 'network.reload_cfg' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'network.restart_game_year' is '0' (min: (0) 0, max: 5000000, def: 0).
+Current value for 'network.restart_hours' is '0' (min: (0) 0, max: 65535, def: 0).
+Current value for 'network.server_admin_chat' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'network.server_admin_port' is '3977' (min: 0, max: 65535, def: 3977).
+Current value for 'network.server_game_type' is 'public' (min: 0, max: 2, def: 0).
+Current value for 'network.server_invite_code' is '+bszXcjN'.
+Current value for 'network.server_invite_code_secret' is 'd028a99411dc12d076bf3fa19118968e78bcf408'.
+Current value for 'network.server_name' is '[CZ] OpenTTD - Europe (no map restart)'.
+Current value for 'network.server_password' is ''.
+Current value for 'network.server_port' is '3979' (min: 0, max: 65535, def: 3979).
+Current value for 'network.sync_freq' is '100' (min: 0, max: 100, def: 100).
+Current value for 'network.use_relay_service' is 'ask' (min: 0, max: 2, def: 1).
+Current value for 'news_display.acceptance' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.accident' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.accident_other' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.advice' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.arrival_other' is 'summarized' (min: 0, max: 2, def: 1).
+Current value for 'news_display.arrival_player' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.close' is 'summarized' (min: 0, max: 2, def: 1).
+Current value for 'news_display.company_info' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.economy' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.general' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.new_vehicles' is 'full' (min: 0, max: 2, def: 2).
+Current value for 'news_display.open' is 'summarized' (min: 0, max: 2, def: 1).
+Current value for 'news_display.production_nobody' is 'off' (min: 0, max: 2, def: 0).
+Current value for 'news_display.production_other' is 'off' (min: 0, max: 2, def: 0).
+[2026-12-25 16:46:28] dbg: [net:1] Connection with Game Coordinator lost; reconnecting...
+[2026-12-25 16:46:28] dbg: [net:0] Failed to resolve DNS for coordinator.openttd.org:3976
+Current value for 'news_display.production_player' is 'summarized' (min: 0, max: 2, def: 1).
+Current value for 'news_display.subsidies' is 'summarized' (min: 0, max: 2, def: 1).
+Current value for 'order.gradual_loading' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'order.improved_load' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'order.no_servicing_if_no_breakdowns' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'order.selectgoods' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'order.serviceathelipad' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'order.station_length_loading_penalty' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'pf.forbid_90_deg' is 'false' (min: 0, max: 1, def: 1).
+Current value for 'pf.path_backoff_interval' is '20' (min: 1, max: 255, def: 20).
+Current value for 'pf.reserve_paths' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'pf.reverse_at_signals' is 'true' (min: 0, max: 1, def: 0).
+Current value for 'pf.roadveh_queue' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'pf.wait_for_pbs_path' is '30' (min: 2, max: 255, def: 30).
+Current value for 'pf.wait_oneway_signal' is '15' (min: 2, max: 255, def: 15).
+Current value for 'pf.wait_twoway_signal' is '41' (min: 2, max: 255, def: 41).
+Current value for 'pf.yapf.max_search_nodes' is '10000' (min: 500, max: 1000000, def: 10000).
+Current value for 'pf.yapf.maximum_go_to_depot_penalty' is '2000' (min: 0, max: 1000000, def: 2000).
+Current value for 'pf.yapf.rail_crossing_penalty' is '300' (min: 0, max: 1000000, def: 300).
+Current value for 'pf.yapf.rail_curve45_penalty' is '100' (min: 0, max: 1000000, def: 100).
+Current value for 'pf.yapf.rail_curve90_penalty' is '600' (min: 0, max: 1000000, def: 600).
+Current value for 'pf.yapf.rail_depot_reverse_penalty' is '5000' (min: 0, max: 1000000, def: 5000).
+Current value for 'pf.yapf.rail_doubleslip_penalty' is '100' (min: 0, max: 1000000, def: 100).
+Current value for 'pf.yapf.rail_firstred_exit_penalty' is '10000' (min: 0, max: 1000000, def: 10000).
+Current value for 'pf.yapf.rail_firstred_penalty' is '1000' (min: 0, max: 1000000, def: 1000).
+Current value for 'pf.yapf.rail_firstred_twoway_eol' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'pf.yapf.rail_lastred_exit_penalty' is '10000' (min: 0, max: 1000000, def: 10000).
+Current value for 'pf.yapf.rail_lastred_penalty' is '1000' (min: 0, max: 1000000, def: 1000).
+Current value for 'pf.yapf.rail_longer_platform_penalty' is '800' (min: 0, max: 20000, def: 800).
+Current value for 'pf.yapf.rail_longer_platform_per_tile_penalty' is '0' (min: 0, max: 20000, def: 0).
+Current value for 'pf.yapf.rail_look_ahead_max_signals' is '10' (min: 1, max: 100, def: 10).
+Current value for 'pf.yapf.rail_look_ahead_signal_p0' is '500' (min: -1000000, max: 1000000, def: 500).
+Current value for 'pf.yapf.rail_look_ahead_signal_p1' is '-100' (min: -1000000, max: 1000000, def: -100).
+Current value for 'pf.yapf.rail_look_ahead_signal_p2' is '5' (min: -1000000, max: 1000000, def: 5).
+Current value for 'pf.yapf.rail_pbs_cross_penalty' is '300' (min: 0, max: 1000000, def: 300).
+Current value for 'pf.yapf.rail_pbs_signal_back_penalty' is '1500' (min: 0, max: 1000000, def: 1500).
+Current value for 'pf.yapf.rail_pbs_station_penalty' is '800' (min: 0, max: 1000000, def: 800).
+Current value for 'pf.yapf.rail_shorter_platform_penalty' is '4000' (min: 0, max: 20000, def: 4000).
+Current value for 'pf.yapf.rail_shorter_platform_per_tile_penalty' is '0' (min: 0, max: 20000, def: 0).
+Current value for 'pf.yapf.rail_slope_penalty' is '200' (min: 0, max: 1000000, def: 200).
+Current value for 'pf.yapf.rail_station_penalty' is '3000' (min: 0, max: 1000000, def: 1000).
+Current value for 'pf.yapf.road_crossing_penalty' is '300' (min: 0, max: 1000000, def: 300).
+Current value for 'pf.yapf.road_curve_penalty' is '100' (min: 0, max: 1000000, def: 100).
+Current value for 'pf.yapf.road_slope_penalty' is '200' (min: 0, max: 1000000, def: 200).
+Current value for 'pf.yapf.road_stop_bay_occupied_penalty' is '1500' (min: 0, max: 1000000, def: 1500).
+Current value for 'pf.yapf.road_stop_occupied_penalty' is '800' (min: 0, max: 1000000, def: 800).
+Current value for 'pf.yapf.road_stop_penalty' is '800' (min: 0, max: 1000000, def: 800).
+Current value for 'pf.yapf.ship_curve45_penalty' is '100' (min: 0, max: 1000000, def: 100).
+Current value for 'pf.yapf.ship_curve90_penalty' is '600' (min: 0, max: 1000000, def: 600).
+'pref_height' is an unknown setting.
+'pref_sticky' is an unknown setting.
+'pref_width' is an unknown setting.
+'prefix' is an unknown setting.
+'rate' is an unknown setting.
+'renew_keep_length' is an unknown setting.
+Current value for 'script.script_max_memory_megabytes' is '1024' (min: 8, max: 8192, def: 1024).
+Current value for 'script.script_max_opcode_till_suspend' is '10000' (min: 500, max: 250000, def: 10000).
+'separator' is an unknown setting.
+Current value for 'sound.ambient' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.click_beep' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.confirm' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.disaster' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.new_year' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.news_full' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.news_ticker' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'sound.vehicle' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'station.distant_join_stations' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'station.modified_catchment' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'station.never_expire_airports' is 'true' (min: 0, max: 1, def: 0).
+Current value for 'station.serve_neutral_industries' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'station.station_spread' is '40' (min: 4, max: 64, def: 12).
+'suffix' is an unknown setting.
+'to_euro' is an unknown setting.
+Current value for 'vehicle.aircraft_range' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'vehicle.disable_elrails' is 'false' (min: 0, max: 1, def: 0).
+Current value for 'vehicle.dynamic_engines' is 'true' (min: 0, max: 1, def: 1).
+Current value for 'vehicle.extend_vehicle_life' is '0' (min: 0, max: 100, def: 0).
+Current value for 'vehicle.freight_trains' is '1' (min: 1, max: 255, def: 1).
+Current value for 'vehicle.max_aircraft' is '5000' (min: 0, max: 10000, def: 200).
+Current value for 'vehicle.max_roadveh' is '5000' (min: 0, max: 10000, def: 500).
+Current value for 'vehicle.max_ships' is '5000' (min: 0, max: 10000, def: 300).
+Current value for 'vehicle.max_train_length' is '50' (min: 1, max: 64, def: 7).
+Current value for 'vehicle.max_trains' is '5000' (min: 0, max: 10000, def: 500).
+Current value for 'vehicle.never_expire_vehicles' is 'true' (min: 0, max: 1, def: 0).
+Current value for 'vehicle.plane_crashes' is '2' (min: 0, max: 2, def: 2).
+Current value for 'vehicle.plane_speed' is '3' (min: 1, max: 4, def: 4).
+Current value for 'vehicle.road_side' is 'right' (min: 0, max: 1, def: 1).
+Current value for 'vehicle.roadveh_acceleration_model' is '0' (min: 0, max: 1, def: 1).
+Current value for 'vehicle.roadveh_slope_steepness' is '7' (min: 0, max: 10, def: 7).
+'vehicle.servint_aircraft' is an unknown setting.
+'vehicle.servint_ispercent' is an unknown setting.
+'vehicle.servint_roadveh' is an unknown setting.
+'vehicle.servint_ships' is an unknown setting.
+'vehicle.servint_trains' is an unknown setting.
+Current value for 'vehicle.smoke_amount' is '1' (min: 0, max: 2, def: 2).
+Current value for 'vehicle.train_acceleration_model' is '1' (min: 0, max: 1, def: 1).
+Current value for 'vehicle.train_slope_steepness' is '3' (min: 0, max: 10, def: 3).
+Current value for 'vehicle.wagon_speed_limits' is 'true' (min: 0, max: 1, def: 1).
+[2026-12-25 16:46:40] dbg: [net:3] Initializing UDP listeners
+[2026-12-25 16:46:40] dbg: [net:3] Shutting down network

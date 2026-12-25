@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenTTD</title>
+<style>
+html,body{margin:0;height:100%;background:#0e1a17;color:#e8ede6;font:15px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#canvas{position:absolute;inset:0;width:100%;height:100%;border:0;outline:0;cursor:none;z-index:2;visibility:hidden}
+#box{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:10px;padding:24px}
+#title{font-size:18px;font-weight:650}
+#message{color:#9fb0a8;min-height:1.5em}
+#bar{width:min(320px,70vw);height:4px;background:#24352f;border-radius:2px;overflow:hidden;margin:4px auto}
+#bar i{display:block;height:100%;width:0;background:#f0b429}
+.error #bar{display:none}
+.error #title{color:#ff8f7d}
+</style>
+</head>
+<body>
+<div id="box"><div id="title">Loading</div><div id="bar"><i></i></div><div id="message"></div></div>
+<canvas id="canvas" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+<script>
+/* The game must go on while its page or browser tab is not visible, otherwise the server
+ * disconnects it as too slow. Browsers stop animation frames then, but not timers of workers. */
+(function () {
+  var real = window.requestAnimationFrame.bind(window), waiting = [], pending = 0, last = 0;
+  // Behind another page ten frames per second are enough, the clock below takes care of them.
+  function behind() { try { return parent.document.getElementById('live').hidden; } catch (e) { return false; } }
+  function frame() {
+    var list = waiting;
+    cancelAnimationFrame(pending); // the clock may be faster than a frame that was already requested
+    pending = 0; waiting = []; last = performance.now();
+    list.forEach(function (f) { f(last); });
+  }
+  window.requestAnimationFrame = function (f) { waiting.push(f); if (!pending && !behind()) pending = real(frame); return pending; };
+  var clock = new Worker(URL.createObjectURL(new Blob(['setInterval(function () { postMessage(0); }, 30);'])));
+  clock.onmessage = function () { if (waiting.length && performance.now() - last > 100) frame(); };
+})();
+</script>
+<script>
+var query = new URLSearchParams(location.search);
+var texts = {
+  en: {load: 'Loading the game', start: 'Starting the game', crash: 'The game stopped unexpectedly', reload: 'Use the reload button above the game to start it again.', bye: 'The game was closed'},
+  cs: {load: 'Načítám hru', start: 'Spouštím hru', crash: 'Hra se neočekávaně zastavila', reload: 'Znovu ji spustíš tlačítkem pro načtení nad hrou.', bye: 'Hra byla ukončena'}
+}[query.get('lang') === 'cs' ? 'cs' : 'en'];
+function show(title, message, error) {
+  document.getElementById('title').textContent = title;
+  document.getElementById('message').textContent = message || '';
+  document.getElementById('box').className = error ? 'error' : '';
+}
+function stop(title, message, error) {
+  document.getElementById('canvas').style.visibility = 'hidden';
+  show(title, message, error);
+  parent.postMessage({openttd: 'stopped'}, location.origin);
+}
+show(texts.load);
+var Module = {
+  preRun: [], postRun: [], arguments: [],
+  canvas: document.getElementById('canvas'),
+  print: function (t) { console.log(t); },
+  printErr: function (t) { console.warn(t); },
+  setStatus: function (t) {
+    var m = t.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+    if (m) {
+      document.querySelector('#bar i').style.width = Math.round(100 * m[1] / m[2]) + '%';
+      document.getElementById('message').textContent = (m[1] / 1048576).toFixed(1) + ' / ' + (m[2] / 1048576).toFixed(1) + ' MB';
+    }
+  },
+  onRuntimeInitialized: function () {
+    show(texts.start);
+    document.getElementById('canvas').style.visibility = 'visible';
+    parent.postMessage({openttd: 'started'}, location.origin);
+  },
+  openttdConfigure: function (FS, dir) {
+    var name = (query.get('name') || 'Admin').replace(/[^\w .-]/g, '').slice(0, 31) || 'Admin';
+    function patch(file, section, values) {
+      var text = '';
+      try { text = FS.readFile(dir + '/' + file, {encoding: 'utf8'}); } catch (e) {}
+      var fresh = text === '';
+      if (!fresh && file !== 'private.cfg') return;
+      Object.keys(values).forEach(function (sec) {
+        var body = Object.keys(values[sec]).map(function (k) {
+          text = text.replace(new RegExp('^' + k + '\\s*=.*\\n?', 'm'), '');
+          return k + ' = ' + values[sec][k] + '\n';
+        }).join('');
+        var head = '[' + sec + ']\n';
+        if (text.indexOf(head) >= 0) text = text.replace(head, function () { return head + body; });
+        else text += head + body + '\n';
+      });
+      FS.writeFile(dir + '/' + file, text);
+    }
+    patch('private.cfg', 0, {network: {client_name: '"' + name + '"', participate_survey: 'no', use_relay_service: 'never'}});
+    patch('openttd.cfg', 0, {
+      misc: {graphicsset: 'OpenGFX', language: '"english.lng"'},
+      gui: {autosave_interval: 0, autosave_on_network_disconnect: 'false', window_soft_limit: 20},
+      network: {no_http_content_downloads: 'true'},
+      version: {version_string: '16.0', ini_version: 8}
+    });
+  },
+  onBootstrap: function () {}, onBootstrapFailed: function () { stop(texts.crash, 'Base graphics are missing', true); },
+  onBootstrapReload: function () {}, onWarningFs: function () {},
+  onExit: function () { stop(texts.bye, texts.reload); },
+  onAbort: function () { stop(texts.crash, texts.reload, true); }
+};
+window.onerror = function () { Module.onAbort(); };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

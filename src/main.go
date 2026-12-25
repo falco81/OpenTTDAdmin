@@ -1,0 +1,214 @@
+// OpenTTDAdmin is a web administration interface for an OpenTTD dedicated server.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+var version = "dev"
+
+// DBConfig holds the database connection.
+type DBConfig struct {
+	Address  string `json:"address"` // host:port or an absolute socket path
+	Name     string `json:"name"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// Config is read from /etc/OpenTTDAdmin/config.json.
+type Config struct {
+	Listen     string   `json:"listen"`
+	GameAddr   string   `json:"game_address"`
+	AdminAddr  string   `json:"admin_address"`
+	OpenTTDDir string   `json:"openttd_dir"`
+	Service    string   `json:"openttd_service"`
+	WebDir     string   `json:"web_dir"`
+	Renderer   string   `json:"renderer_dir"`
+	DB         DBConfig `json:"database"`
+}
+
+func loadConfig(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{Listen: "127.0.0.1:8090", GameAddr: "127.0.0.1:3979", AdminAddr: "127.0.0.1:3977",
+		OpenTTDDir: "/opt/OpenTTD", Service: "openttd.service", WebDir: "/opt/OpenTTDAdmin/web", Renderer: "/opt/OpenTTDAdmin/renderer"}
+	if err := json.Unmarshal(b, c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// adminPassword reads the current password straight from OpenTTD's own configuration.
+func (c *Config) adminPassword() (string, error) {
+	v, err := c.gameSecret("admin_password")
+	if err == nil && v == "" {
+		err = errors.New("admin_password is missing in secrets.cfg")
+	}
+	return v, err
+}
+
+// gameSecret returns a value of secrets.cfg, empty when it is not set.
+func (c *Config) gameSecret(name string) (string, error) {
+	f, err := os.Open(filepath.Join(c.OpenTTDDir, "secrets.cfg"))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if k, v, ok := strings.Cut(sc.Text(), "="); ok && strings.TrimSpace(k) == name {
+			return unquote(strings.TrimSpace(v)), nil
+		}
+	}
+	return "", sc.Err()
+}
+
+func main() {
+	log.SetFlags(0)
+	cfgPath := flag.String("config", "/etc/OpenTTDAdmin/config.json", "configuration file")
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, `OpenTTDAdmin %s
+
+Usage: openttdadmin [--config FILE] COMMAND
+
+Commands:
+  serve              run the web service
+  set-password NAME  create an administrator or reset a password (read from standard input)
+  update VERSION     download, verify and install a release (as root, used by the web interface)
+  migrate            create or update the database tables
+  version            print the version
+`, version)
+	}
+	flag.Parse()
+	if flag.Arg(0) == "version" {
+		fmt.Println(version)
+		return
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch flag.Arg(0) {
+	case "serve", "migrate", "set-password", "update":
+		var cfg *Config
+		var db *store
+		if cfg, err = loadConfig(*cfgPath); err != nil {
+			break
+		}
+		if db, err = openStore(ctx, cfg.DB); err != nil {
+			break
+		}
+		switch flag.Arg(0) {
+		case "serve":
+			err = serve(ctx, cfg, db)
+		case "set-password":
+			err = setPassword(db, flag.Arg(1))
+		case "update":
+			err = runUpdate(ctx, db, flag.Arg(1))
+		}
+	default:
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		log.Fatal("error: ", err)
+	}
+}
+
+func setPassword(db *store, name string) error {
+	if !adminName.MatchString(name) {
+		return errors.New("the name must have 2-32 letters, digits, dots, dashes or underscores")
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	pw := strings.TrimRight(line, "\r\n")
+	if pw == "" && err != nil {
+		return errors.New("no password on standard input")
+	}
+	if validPassword(pw) != nil {
+		return errors.New("the password must have at least 10 characters")
+	}
+	_, err = db.db.Exec(`INSERT INTO admins (name,password,created) VALUES (?,?,?) ON DUPLICATE KEY UPDATE password=VALUES(password)`, name, hashPassword(pw), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	_, err = db.db.Exec(`DELETE s FROM sessions s JOIN admins a ON a.id=s.admin_id WHERE a.name=?`, name)
+	return err
+}
+
+func serve(ctx context.Context, cfg *Config, db *store) error {
+	hub := newHub()
+	s := &server{cfg: cfg, db: db, hub: hub, limit: newThrottle()}
+	s.maps.srv = s
+	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
+	s.game.onChat = s.recordChat
+	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
+	s.game.onClosed = s.forgetCompany
+	s.game.onReady = func() { s.applyManaged(ctx) }
+	if err := s.loadMeta(); err != nil {
+		return err
+	}
+	go s.game.run(ctx)
+	go s.game.watchScript(ctx)
+	go s.maps.run(ctx)
+	go hub.stateLoop(ctx, s.game.snapshot)
+	go s.background(ctx)
+
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		srv.Shutdown(c)
+		srv.Close()
+	}()
+	log.Printf("OpenTTDAdmin %s listening on %s", version, cfg.Listen)
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func (s *server) background(ctx context.Context) {
+	sample, clean := time.NewTicker(5*time.Minute), time.NewTicker(time.Hour)
+	defer sample.Stop()
+	defer clean.Stop()
+	first := time.After(20 * time.Second)
+	take := func() {
+		if snap := s.game.snapshot(); snap.Game.Connected {
+			if err := s.db.sample(snap.Companies); err != nil {
+				log.Printf("statistics: %v", err)
+			}
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-first:
+			take()
+		case <-sample.C:
+			take()
+		case <-clean.C:
+			s.db.cleanup()
+		}
+	}
+}

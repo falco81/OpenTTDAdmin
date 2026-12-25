@@ -1,0 +1,49 @@
+--- a/src/video/null_v.cpp
++++ b/src/video/null_v.cpp
+@@ -36,6 +36,9 @@
+ 	_screen.dst_ptr = nullptr;
+ 	ScreenSizeChanged();
+ 
++	/* The tile server of OpenTTDAdmin draws into its own buffers. */
++	if (getenv("OPENTTD_TILE_SOCKET") != nullptr) return std::nullopt;
++
+ 	/* Do not render, nor blit */
+ 	Debug(Facility::Misc, Severity::Error, "Forcing blitter 'null'...");
+ 	BlitterFactory::SelectBlitter("null");
+@@ -46,8 +49,15 @@
+ 
+ void VideoDriver_Null::MakeDirty(int, int, int, int) {}
+ 
++void RunTileServer(const char *path, int workers);
++
+ void VideoDriver_Null::MainLoop()
+ {
++	if (const char *path = getenv("OPENTTD_TILE_SOCKET"); path != nullptr) {
++		const char *workers = getenv("OPENTTD_TILE_WORKERS");
++		RunTileServer(path, workers != nullptr && workers[0] > '0' ? workers[0] - '0' : 2);
++	}
++
+ 	uint i;
+ 
+ 	for (i = 0; i < this->ticks; i++) {
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -587,6 +587,7 @@
+     vehiclelist.h
+     vehiclelist_cmd.h
+     vehiclelist_func.h
++    tileserver.cpp
+     viewport.cpp
+     viewport_cmd.h
+     viewport_func.h
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -189,7 +189,7 @@
+ 
+ if(UNIX AND NOT APPLE AND NOT OPTION_DEDICATED)
+     if(NOT SDL2_FOUND AND NOT ALLEGRO_FOUND)
+-        message(FATAL_ERROR "SDL2 or Allegro is required for this platform")
++        message(STATUS "building without a window")
+     endif()
+     if(HARFBUZZ_FOUND AND NOT ICU_I18N_FOUND)
+         message(WARNING "HarfBuzz depends on ICU i18n to function; HarfBuzz will be disabled")

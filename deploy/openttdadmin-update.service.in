@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenTTDAdmin update to version %i
+Documentation=file:///opt/OpenTTDAdmin/README.md
+Wants=network-online.target
+After=network-online.target mariadb.service
+
+# Started by the web interface with the version as the instance name. Runs as root, because it
+# replaces the program. It installs only packages signed with the release key of OpenTTDAdmin.
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/opt/OpenTTDAdmin/bin/openttdadmin --config /etc/OpenTTDAdmin/config.json update %i
+TimeoutStartSec=30min
+PrivateTmp=true

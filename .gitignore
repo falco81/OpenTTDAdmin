@@ -1,0 +1,11 @@
+/dist/
+/build/
+/client/dist/
+/renderer/dist/
+
+# The private release key must never get here, see tools/release.sh
+*.key
+*.pem
+*private*
+/keys/
+*.zip

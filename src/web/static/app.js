@@ -1,0 +1,635 @@
+'use strict';
+/* OpenTTDAdmin web interface. Plain JavaScript without external dependencies. */
+
+const S = {
+  me: null, view: 'overview', game: {connected: false}, clients: [], companies: [], online: true,
+  chat: [], chatEnd: false, unread: 0, console: [], consoleHistory: [], drafts: {}, chatTo: 'all',
+  service: null, history: [], pick: null, metric: 'value', hours: 24, sort: ['value', -1],
+  companyTab: 'development', company: null, vehicles: null, world: {}, worldTab: 'towns', worldFind: '', sorts: {}, shown: {}, playAs: null, goLive: null,
+  settings: null, meta: null, cat: 'NETWORK', target: 'current', expert: false, find: '',
+  saves: null, bans: null, admins: null, audit: null, log: null, recordTab: 'actions', live: 'off', busy: false,
+  update: null, releases: null
+};
+// The colours OpenTTD uses for companies, in its own order.
+const LIVERY = ['#1c4a8c', '#4c8d5c', '#d4708c', '#e8c030', '#c4242c', '#3c9cd8', '#4c9c24', '#345c1c', '#2c78dc', '#d0805c', '#686ca4', '#7454c8', '#f49018', '#80604c', '#8c8c8c', '#e4e4e4'];
+const ICONS = {
+  overview: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z', live: 'M4 5h16v11H4zM9 20h6M10.5 8.5v4l3.5-2z', map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
+  players: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.500a3.5 3.5 0 0 1 0 6.500M18.5 14.500c2 .8 3 2.7 3 5.5', companies: 'M4 20V9l6-4v15M10 20V9h10v11M3 20h18M14 13h2M14 16.500h2',
+  world: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', eye: 'M2 12s3.500-6 10-6 10 6 10 6-3.500 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', eyeoff: 'M3 3l18 18M10 6.200A9.500 9.500 0 0 1 12 6c6.500 0 10 6 10 6a17 17 0 0 1-3 3.600M6.500 7.500C3.500 9.300 2 12 2 12s3.500 6 10 6c1.700 0 3.200-.4 4.500-1', more: 'M5 12h.01M12 12h.01M19 12h.01', pause: 'M8 5v14M16 5v14', play: 'M7 5l12 7-12 7z',
+  chat: 'M4 5h16v11H10l-5 4v-4H4z', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', saves: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 5h18v14H3zM7 9.500l3 2.5-3 2.500M12.5 15H17',
+  records: 'M6 3h9l4 4v14H6zM9 11h7M9 14.500h7M9 18h4', admins: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', updates: 'M12 4v11M7.500 10.500 12 15l4.500-4.500M4 19h16', menu: 'M4 7h16M4 12h16M4 17h16', theme: 'M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9'
+};
+const VIEWS = ['overview', 'live', 'map', 'players', 'companies', 'world', 'chat', 'settings', 'saves', 'console', 'records', 'admins', 'updates'];
+const HIDDEN_GROUPS = new Set(['STR_CONFIG_SETTING_INTERFACE', 'STR_CONFIG_SETTING_GRAPHICS', 'STR_CONFIG_SETTING_SOUND', 'STR_CONFIG_SETTING_ADVISORS', 'STR_CONFIG_SETTING_LOCALISATION']);
+
+/* ---- helpers ---- */
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (k === 'style') Object.assign(e.style, v);
+    else if (k in e && k !== 'list' && typeof v !== 'string') e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat(9).filter((x) => x != null && x !== false));
+  return e;
+}
+function svg(tag, attrs, ...kids) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+const icon = (n) => { const s = svg('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}, svg('path', {d: ICONS[n]})); return s; };
+const $ = (id) => document.getElementById(id);
+const num = (n) => new Intl.NumberFormat(locale()).format(n);
+const money = (n) => (n < 0 ? '−' : '') + '£' + new Intl.NumberFormat(locale(), {notation: Math.abs(n) >= 1e6 ? 'compact' : 'standard', maximumFractionDigits: 1}).format(Math.abs(n));
+const bytes = (n) => new Intl.NumberFormat(locale(), {maximumFractionDigits: 1}).format(n / 1048576) + ' MB';
+const when = (d) => new Date(d).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'});
+const clock = (d) => new Date(d).toLocaleTimeString(locale(), {hour: '2-digit', minute: '2-digit'});
+function gameDate(d) {
+  const m = /^(\d+)-(\d+)-(\d+)$/.exec(d || '');
+  return !m ? '–' : LANG === 'cs' ? `${+m[3]}. ${+m[2]}. ${+m[1]}` : `${+m[3]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m[2] - 1]} ${+m[1]}`;
+}
+function duration(sec) {
+  const d = Math.floor(sec / 86400), hr = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d} d ${hr} h` : hr ? `${hr} h ${m} min` : `${m} min`;
+}
+const total = (a) => a.reduce((x, y) => x + y, 0);
+const companyById = (id) => S.companies.find((c) => c.id === id);
+const livery = (c) => h('i', {class: 'livery', style: {background: c ? LIVERY[c.colour] || '#888' : 'transparent'}});
+const companyName = (id) => (id === 255 ? t('spectator') : (companyById(id) || {}).name || (id ? `${t('company')} ${id}` : ''));
+const companyTag = (id) => h('span', {class: 'co'}, livery(companyById(id)), companyName(id));
+
+function toast(text, bad) {
+  const e = h('div', {class: 'toast' + (bad ? ' bad' : '')}, text);
+  $('toasts').append(e);
+  setTimeout(() => e.remove(), bad ? 9000 : 3500);
+}
+class ApiError extends Error {}
+function errorText(d) {
+  // Reasons of the game itself, such as ERR_AREA_NOT_CLEAR.
+  if (d.error === 'refused' && /^ERR_/.test(d.detail || '')) return t(TEXT['g_' + d.detail] ? 'g_' + d.detail : 'g_ERR_UNKNOWN') + (TEXT['g_' + d.detail] ? '' : ` (${d.detail})`);
+  return (TEXT['e_' + d.error] ? t('e_' + d.error) : d.error) + (d.detail ? ' ' + d.detail : '');
+}
+async function api(path, body, opt) {
+  let r, d = null;
+  try {
+    r = await fetch('api/' + path, body === undefined ? opt : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    d = await r.json();
+  } catch (e) { if (!r || r.ok) throw new ApiError(t('e_network')); d = {error: 'network'}; }
+  if (r.ok) return d;
+  if (r.status === 401 && S.me) { S.me = null; closeSocket(); S.live = 'off'; draw(); }
+  const err = new ApiError(errorText(d)); err.code = d.error;
+  throw err;
+}
+const report = (e) => { if (!(e instanceof ApiError)) console.error(e); toast(e.message, true); };
+/** Runs an action with a button that is disabled meanwhile. */
+function act(fn, done) {
+  return async (ev) => {
+    const b = ev && ev.currentTarget && ev.currentTarget.tagName === 'BUTTON' ? ev.currentTarget : null;
+    if (ev) ev.preventDefault();
+    if (b) b.disabled = true;
+    try { await fn(ev); if (done) toast(typeof done === 'function' ? done() : t(done)); } catch (e) { report(e); } finally { if (b) b.disabled = false; }
+  };
+}
+function ask({title, help, ok, bad, fields, check, wide}) {
+  return new Promise((resolve) => {
+    const d = $('dialog');
+    let result = null;
+    const problem = h('div', {class: 'note bad', role: 'alert', hidden: true});
+    const form = h('form', {method: 'dialog', onsubmit: (e) => {
+      const data = Object.fromEntries(new FormData(form)), wrong = check && check(data);
+      if (wrong) { e.preventDefault(); problem.textContent = wrong; problem.hidden = false; return; }
+      result = data;
+    }}, h('h2', {id: 'dialog-title'}, title), help && h('p', {class: 'soft'}, help), problem, fields,
+      h('div', {class: 'row'}, h('button', {class: 'btn', type: 'button', onclick: () => d.close()}, t('cancel')), h('button', {class: 'btn go' + (bad ? ' bad' : '')}, ok)));
+    d.className = wide ? 'wide' : '';
+    d.replaceChildren(form);
+    d.setAttribute('aria-labelledby', 'dialog-title');
+    d.onclose = () => { d.onclose = null; d.replaceChildren(); resolve(result); };
+    d.showModal();
+    const first = form.querySelector('input:not([type=checkbox]):not([type=radio]),select,textarea'); if (first) first.focus();
+  });
+}
+
+/* ---- popup menus ---- */
+let closePopup = null;
+/** Items: a text is a heading, null a line, false nothing, otherwise [label, action, style, disabled]. */
+function popup(ev, items) {
+  if (closePopup) closePopup();
+  const last = document.activeElement, at = ev && ev.clientX !== undefined && (ev.clientX || ev.clientY) ? [ev.clientX, ev.clientY] : (() => { const r = (last || document.body).getBoundingClientRect(); return [r.left, r.bottom]; })();
+  const run = (fn) => { close(); act(() => fn({clientX: at[0], clientY: at[1]}))(); };
+  const menu = h('div', {class: 'popup', role: 'menu', tabindex: '-1', oncontextmenu: (e) => e.preventDefault()}, items.filter((i) => i !== false).map((i) => (i === null ? h('hr') : typeof i === 'string' ? h('div', {class: 'name'}, i) : h('button', {type: 'button', role: 'menuitem', class: i[2] || null, disabled: !!i[3], onclick: () => run(i[1])}, i[0]))));
+  const outside = (e) => { if (!menu.contains(e.target)) close(); };
+  const keys = (e) => {
+    const all = [...menu.querySelectorAll('button:not(:disabled)')], n = all.indexOf(document.activeElement);
+    const to = {ArrowDown: n + 1, ArrowUp: n < 0 ? -1 : n - 1, Home: 0, End: -1}[e.key];
+    if (to !== undefined) { e.preventDefault(); e.stopPropagation(); (all.at(to >= all.length ? 0 : to) || menu).focus(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(); if (last && last.isConnected) last.focus({preventScroll: true}); }
+  };
+  function close() { menu.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', keys, true); window.removeEventListener('blur', close); window.removeEventListener('resize', close); if (closePopup === close) closePopup = null; }
+  closePopup = close;
+  document.body.append(menu);
+  menu.style.left = Math.max(4, Math.min(at[0], innerWidth - menu.offsetWidth - 4)) + 'px';
+  menu.style.top = Math.max(4, at[1] + menu.offsetHeight > innerHeight - 4 ? Math.max(4, Math.min(at[1], innerHeight - 4) - menu.offsetHeight) : at[1]) + 'px';
+  menu.focus({preventScroll: true});
+  document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', keys, true);
+  window.addEventListener('blur', close); window.addEventListener('resize', close);
+}
+const contextMenu = (items) => (e) => { if (e.shiftKey) return; e.preventDefault(); e.stopPropagation(); popup({clientX: e.clientX, clientY: e.clientY}, items()); };
+const more = (items, focus) => h('button', {class: 'icon more', type: 'button', title: t('operations'), 'aria-label': t('operations'), 'aria-haspopup': 'menu', 'data-focus': focus, onclick: (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); popup({clientX: r.left, clientY: r.bottom + 2}, items()); }}, icon('more'));
+async function copyText(text) { try { await navigator.clipboard.writeText(text); toast(t('copied')); } catch (e) { await ask({title: t('copy'), ok: t('ok'), fields: h('input', {value: text, readOnly: true})}); } }
+
+/* ---- hidden values ---- */
+function passwordField(name, label, props) {
+  const i = h('input', {name, type: 'password', autocomplete: 'off', ...props});
+  const b = h('button', {class: 'icon', type: 'button', title: t('show_value'), 'aria-label': t('show_value'), 'aria-pressed': 'false', onclick: () => { const on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.replaceChildren(icon(on ? 'eyeoff' : 'eye')); b.setAttribute('aria-pressed', String(on)); i.focus(); }}, icon('eye'));
+  return h('label', {class: 'field'}, t(label), h('span', {class: 'secret'}, i, b));
+}
+const samePasswords = (d) => (d.repeat === (d.new === undefined ? d.password : d.new) ? null : t('e_passwords_differ'));
+/** A stored value behind an eye; get() may load it from the server. */
+function secretText(key, get) {
+  const out = h('code', {class: 'hidden-value'}), b = h('button', {class: 'icon', type: 'button', 'data-focus': 'eye-' + key});
+  const show = () => { const v = S.shown[key], on = v !== undefined; out.textContent = on ? v || t('not_set') : '••••••••'; b.replaceChildren(icon(on ? 'eyeoff' : 'eye')); b.title = t(on ? 'hide_value' : 'show_value'); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on)); };
+  b.onclick = async () => { try { if (S.shown[key] !== undefined) delete S.shown[key]; else { S.shown[key] = await get(); setTimeout(() => { delete S.shown[key]; if (out.isConnected) show(); }, 60000); } show(); } catch (e) { report(e); } };
+  show();
+  return h('span', {class: 'secret grow'}, out, b);
+}
+async function changeSecret(name, label) {
+  const r = await ask({title: t(label), help: t('game_password_help'), ok: t('save'), check: samePasswords, fields: [passwordField('password', 'new_password', {maxlength: '32'}), passwordField('repeat', 'repeat_password', {maxlength: '32'})]});
+  if (!r) return;
+  await api('secret', {name, value: r.password, repeat: r.repeat}); delete S.shown['game-' + name];
+  toast(t('password_saved')); if (S.view === 'settings') await loadView();
+}
+const gameSecret = (name, label, fixed) => [secretText('game-' + name, async () => (await api('secret?name=' + name)).value), fixed ? null : button(t('change'), act(() => changeSecret(name, label)), 'small', {'data-focus': 'chg-' + name})];
+
+/** A sortable table. Columns: [key, label, text|num|node, value, show]. */
+function dataTable(id, rows, cols, items, none) {
+  if (!rows.length) return h('div', {class: 'empty'}, t(none));
+  const [key, dir] = S.sorts[id] || [cols[0][0], 1], col = cols.find((c) => c[0] === key) || cols[0], limit = S.shown['rows-' + id] || 150;
+  const list = [...rows].sort((a, b) => { const x = col[3](a), y = col[3](b); return (typeof x === 'string' ? x.localeCompare(y, locale(), {numeric: true}) : x - y) * dir; });
+  return h('div', {}, h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, cols.map(([k, label, kind]) => h('th', {class: kind === 'num' ? 'num' : null, 'aria-sort': k === key ? (dir > 0 ? 'ascending' : 'descending') : null}, h('button', {type: 'button', 'data-on': k === key ? '1' : null, 'data-focus': id + k, onclick: () => { S.sorts[id] = [k, k === key ? -dir : kind === 'num' ? -1 : 1]; drawView(); }}, t(label)))), h('th', {}, h('span', {class: 'sr'}, t('action'))))),
+    h('tbody', {}, list.slice(0, limit).map((o) => h('tr', {'data-pick': '1', oncontextmenu: contextMenu(() => items(o)), onclick: (e) => { if (!e.target.closest('button')) popup(e, items(o)); }}, cols.map(([, , kind, get, show]) => h('td', {class: kind === 'num' ? 'num' : null}, show ? show(kind === 'node' ? o : get(o)) : get(o))), h('td', {class: 'num'}, more(() => items(o), id + 'm' + o.i))))))),
+  list.length > limit ? h('div', {class: 'empty'}, button(t('show_all', num(list.length)), () => { S.shown['rows-' + id] = 1e9; drawView(); }, 'small')) : null);
+}
+const plainText = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const button = (label, onclick, cls, more) => h('button', {class: 'btn ' + (cls || ''), type: 'button', onclick, ...more}, label);
+const segment = (value, items, pick) => h('div', {class: 'seg plain'}, items.map(([v, label]) => h('button', {type: 'button', 'aria-pressed': String(v === value), onclick: () => pick(v)}, label)));
+const header = (title, ...kids) => h('div', {class: 'head'}, h('h1', {class: 'grow'}, title), kids);
+const draft = (key, props) => h('input', {type: 'text', value: S.drafts[key] || '', oninput: (e) => { S.drafts[key] = e.target.value; }, ...props});
+
+/* ---- live connection ---- */
+let socket = null, retry = 0;
+function closeSocket() { if (socket) { socket.onclose = null; socket.close(); socket = null; } }
+function openSocket() {
+  closeSocket();
+  const ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/events');
+  ws.onopen = () => { if (retry) loadChat().catch(() => {}); retry = 0; if (!S.online) { S.online = true; draw(); } };
+  ws.onmessage = (m) => { const e = JSON.parse(m.data); (EVENTS[e.type] || (() => {}))(e.data); };
+  ws.onclose = async () => {
+    if (!S.me) return;
+    S.online = false; refreshTop();
+    await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** retry++, 15000)));
+    if (!S.me || socket !== ws) return;
+    try { if ((await api('me')).version !== S.me.version) { location.reload(); return; } } catch (e) { /* signed out is handled by api() */ }
+    if (S.me) openSocket();
+  };
+}
+const EVENTS = {
+  state(d) {
+    const was = S.game.connected, editing = S.game.script;
+    S.game = d.game; S.clients = d.clients; S.companies = d.companies;
+    refreshTop(); if (S.view === 'live') drawLiveBar();
+    if (was !== S.game.connected) { loadView().catch(() => {}); drawView(); return; }
+    if (S.view === 'companies' && !S.pick && S.companies.length) loadView().catch(() => {});
+    if (['overview', 'players', 'companies'].includes(S.view) || editing !== S.game.script) refreshView();
+    if (editing !== S.game.script && S.game.script) loadView().catch(() => {});
+  },
+  chat(m) {
+    if (m.kind === 'join') liveJoined(m.author);
+    S.chat.push(m);
+    if (S.view === 'chat') appendChat(m);
+    else if (['chat', 'team', 'private'].includes(m.kind)) { S.unread++; refreshTop(); }
+  },
+  console(l) {
+    pushConsole((l.origin && l.origin !== 'console' ? `[${l.origin}] ` : '') + l.text);
+  },
+  setting() { if (S.view === 'settings' && !document.activeElement.closest('.opt')) loadSettings().then(drawView).catch(() => {}); }
+};
+function pushConsole(text, cls) {
+  S.console.push([text, cls]);
+  if (S.console.length > 1000) S.console.shift();
+  const box = $('console-lines');
+  if (box) { const end = box.scrollTop + box.clientHeight > box.scrollHeight - 30; box.append(h('div', {class: cls}, text)); if (end) box.scrollTop = box.scrollHeight; }
+}
+
+/* ---- frame ---- */
+async function setLang(l) {
+  LANG = l;
+  document.documentElement.lang = l;
+  try { localStorage.setItem('lang', l); } catch (e) { /* optional */ }
+  draw();
+  if (S.me) { S.me.lang = l; api('profile', {lang: l}).catch(() => {}); }
+}
+const langSwitch = () => h('div', {class: 'seg', role: 'group', 'aria-label': t('language')}, [['en', 'EN', 'English'], ['cs', 'CZ', 'Čeština']].map(([v, l, full]) => h('button', {type: 'button', title: full, 'aria-label': full, 'aria-pressed': String(LANG === v), onclick: () => setLang(v)}, l)));
+function toggleTheme() {
+  const r = document.documentElement;
+  r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('theme', r.dataset.theme); } catch (e) { /* optional */ }
+  if (S.view === 'companies') refreshView();
+}
+const togglePause = act(async () => { const on = !S.game.paused; await api('action', {action: on ? 'pause' : 'unpause'}); S.game.paused = on; refreshTop(); if (S.view === 'overview') drawView(); });
+const pauseButton = (cls) => button([icon(S.game.paused ? 'play' : 'pause'), h('span', {}, t(S.game.paused ? 'unpause' : 'pause'))], togglePause, 'with-icon ' + (S.game.paused ? 'amber ' : '') + (cls || ''), {'data-focus': 'pause' + (cls || ''), 'aria-label': t(S.game.paused ? 'unpause' : 'pause')});
+function go(view) {
+  S.view = view;
+  if (view === 'chat') S.unread = 0;
+  if (location.hash !== '#' + view) history.pushState(null, '', '#' + view);
+  const f = document.querySelector('.frame'); if (f) f.classList.remove('open');
+  refreshTop(); drawView();
+  loadView().catch(report);
+}
+function draw() {
+  const live = $('live');
+  if (!S.me) { $('app').replaceChildren(loginPage()); return; }
+  if ($('main')) {
+    // Only texts change here; the running live game must survive a language switch.
+    refreshTop(); drawView(); if (live) drawLiveBar();
+    return;
+  }
+  $('app').replaceChildren(h('div', {class: 'frame'}, h('header', {class: 'top', id: 'top'}), h('nav', {id: 'nav'}), h('main', {id: 'main'}, h('div', {id: 'live', hidden: true}), h('div', {id: 'view', style: {display: 'contents'}}))));
+  refreshTop(); drawView();
+}
+let topKey = '';
+function refreshTop() {
+  const top = $('top');
+  if (!top) return;
+  const g = S.game, state = !S.online || !g.connected ? ['off', 'offline'] : g.paused ? ['paused', 'paused'] : ['', 'running'];
+  const key = JSON.stringify([LANG, state, g.server, S.view, S.unread, S.clients.length]);
+  if (key === topKey && top.firstChild) { $('clock').textContent = gameDate(g.date); return; }
+  topKey = key;
+  top.replaceChildren(...[
+    h('button', {class: 'icon menu', type: 'button', 'aria-label': t('menu'), onclick: () => document.querySelector('.frame').classList.toggle('open')}, icon('menu')),
+    h('div', {class: 'brand'}, h('img', {src: 'favicon.svg', alt: ''}), h('span', {}, 'OpenTTDAdmin')),
+    h('div', {class: 'server grow'}, g.server || ''),
+    g.connected && S.online ? pauseButton('top-pause') : null,
+    h('div', {class: 'lamp ' + state[0], title: t(state[1])}, h('i'), h('span', {}, t(state[1]))),
+    h('div', {class: 'clock', id: 'clock'}, gameDate(g.date)),
+    langSwitch(),
+    h('button', {class: 'icon', type: 'button', title: t('theme'), 'aria-label': t('theme'), onclick: toggleTheme}, icon('theme')),
+    h('button', {class: 'icon', type: 'button', title: `${t('logout')} (${S.me.name})`, 'aria-label': t('logout'), onclick: async () => { try { await api('logout', {}); } catch (e) { /* the session is dropped anyway */ } closeSocket(); location.reload(); }}, icon('out'))].filter(Boolean));
+  const badge = {chat: S.unread, players: S.clients.length};
+  $('nav').replaceChildren(...VIEWS.map((v) => h('button', {type: 'button', 'aria-current': S.view === v ? 'page' : null, onclick: () => go(v)}, icon(v), t(v), badge[v] ? h('span', {class: 'badge'}, badge[v]) : null)));
+}
+const PAGES = {};
+let pageCleanup = null;
+function drawView() {
+  const v = $('view');
+  if (!v) return;
+  const main = $('main'), scroll = main.dataset.view === S.view ? main.scrollTop : 0;
+  if (pageCleanup) { pageCleanup(); pageCleanup = null; }
+  main.className = ['live', 'map'].includes(S.view) ? 'full' : '';
+  main.dataset.view = S.view;
+  $('live').hidden = S.view !== 'live';
+  if (S.view === 'live') { v.replaceChildren(); drawLive(); } else {
+    let page;
+    try { page = [PAGES[S.view]()].flat().filter(Boolean); } catch (e) { console.error(e); page = [header(t(S.view)), h('div', {class: 'note bad'}, t('page_failed') + ' ' + e.message)]; }
+    v.replaceChildren(...page);
+  }
+  main.scrollTop = scroll;
+}
+/** Redraws live data unless the user is just typing or choosing something. */
+function refreshView() {
+  const a = document.activeElement;
+  if (a && $('view') && $('view').contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName)) return;
+  if (document.querySelector('.chart:hover')) return; // keep the tooltip readable
+  const mark = a && a.dataset ? a.dataset.focus : null;
+  drawView();
+  if (mark) { const n = document.querySelector(`[data-focus="${CSS.escape(mark)}"]`); if (n) n.focus({preventScroll: true}); }
+}
+async function loadView() {
+  const v = S.view, need = {
+    overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
+    players: async () => { S.bans = S.game.connected ? await api('bans') : []; }, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
+    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: loadUpdate
+  }[v];
+  if (!need) return;
+  await need();
+  if (S.view === v) refreshView();
+}
+const offlineNote = () => (S.game.connected ? null : h('div', {class: 'note', style: {marginBottom: '18px'}}, S.online ? t('offline_help') + (S.game.error ? ` (${S.game.error})` : '') : t('reconnecting')));
+
+/* ---- sign in ---- */
+function loginPage() {
+  const err = h('div', {class: 'note bad', role: 'alert', hidden: true});
+  const form = h('form', {onsubmit: async (e) => {
+    e.preventDefault();
+    const b = form.querySelector('.go'); b.disabled = true; err.hidden = true;
+    try { const lang = LANG; await api('login', Object.fromEntries(new FormData(form))); await start(); if (LANG !== lang) setLang(lang); } catch (x) { err.textContent = x.message; err.hidden = false; form.password.value = ''; form.password.focus(); } finally { b.disabled = false; }
+  }}, h('h1', {}, 'OpenTTDAdmin'), err,
+    h('label', {class: 'field'}, t('user_name'), h('input', {name: 'name', autocomplete: 'username', autocapitalize: 'none', required: true, autofocus: true, value: S.drafts.user || '', oninput: (e) => { S.drafts.user = e.target.value; }})),
+    passwordField('password', 'password', {autocomplete: 'current-password', required: true}),
+    h('button', {class: 'btn go'}, t('sign_in')));
+  return h('div', {class: 'login'}, h('div', {class: 'art', 'aria-hidden': 'true'}, railArt()), h('div', {class: 'side'}, langSwitch(), form));
+}
+/** A track plan in the colours of the companies, like the overview map of the game. */
+function railArt() {
+  const s = svg('svg', {viewBox: '0 0 900 900', preserveAspectRatio: 'xMidYMid slice'});
+  const lines = [['M-20 210H250l130 130V620l140 140H920', 12], ['M-20 250H234l106 106V636l164 164H920', 12], ['M150-20V140l210 210H640l120-120V-20', 5], ['M-20 560H170l200-200H920', 8], ['M560 920V700l110-110H920', 11], ['M-20 760H110l90-90V470l250-250H920', 1], ['M700 920V480L520 300V-20', 2]];
+  for (const [d, c] of lines) s.append(svg('path', {d, fill: 'none', stroke: LIVERY[c], 'stroke-width': 9, 'stroke-linejoin': 'round'}));
+  for (const [x, y] of [[250, 210], [380, 480], [640, 350], [170, 560], [670, 590], [450, 220], [700, 700], [520, 760]]) s.append(svg('rect', {x: x - 13, y: y - 13, width: 26, height: 26, rx: 3, fill: '#eef5f0', stroke: '#103529', 'stroke-width': 5}));
+  return s;
+}
+
+/* ---- overview ---- */
+async function service(action) {
+  if (action !== 'start' && !await ask({title: t(action + '_ask'), help: t(action + '_help'), ok: t(action), bad: action === 'stop'})) return;
+  S.busy = true; drawView();
+  try { await api('service', {action}); toast(t('done_' + action)); } finally { S.busy = false; S.service = await api('service').catch(() => S.service); drawView(); }
+}
+PAGES.overview = () => {
+  const g = S.game, s = S.service || {}, up = s.ActiveState === 'active';
+  const fact = (k, v) => [h('dt', {}, t(k)), h('dd', {}, v)];
+  return [header(t('overview')), offlineNote(), h('div', {class: 'split'},
+    h('div', {class: 'stack'}, h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('companies')), h('span', {class: 'soft'}, `${S.companies.length} / 15`)), companyTable())),
+    h('div', {class: 'stack'},
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('server'))), h('div', {class: 'pad stack', style: {gap: '14px'}},
+        h('dl', {class: 'facts'}, fact('service_state', S.busy ? t('working') : TEXT[s.ActiveState] ? t(s.ActiveState) : '–'),
+          up && +s.ActiveEnterTimestamp ? fact('uptime', duration(Date.now() / 1000 - s.ActiveEnterTimestamp)) : null, up && +s.MemoryCurrent ? fact('memory', bytes(+s.MemoryCurrent)) : null,
+          g.connected ? [fact('version', g.version), fact('map_size', `${num(g.mapX)} × ${num(g.mapY)}`), fact('players_online', S.clients.length)] : null),
+        h('div', {class: 'row'}, up ? [button(t('restart'), act(() => service('restart')), '', {disabled: S.busy, 'data-focus': 'restart'}), button(t('stop'), act(() => service('stop')), 'bad', {disabled: S.busy, 'data-focus': 'stop'})] : button(t('start'), act(() => service('start')), 'go', {disabled: S.busy || !S.service})),
+        g.connected ? h('div', {class: 'row'}, pauseButton(), button(t('save_now'), act(() => api('saves', {action: 'save', name: 'web-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}), 'game_saved'), '', {'data-focus': 'savenow'})) : null)),
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('connection'))), h('dl', {class: 'pad secrets'}, [['server', 'server_password'], ['console', 'console_password'], ['admin', 'admin_password', true], ['invite', 'invite_code', true]].map(([n, l, fixed]) => [h('dt', {}, t(l)), h('dd', {class: 'row'}, gameSecret(n, l, fixed))]))),
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('players'))), S.clients.length ? h('div', {class: 'pad stack', style: {gap: '8px'}}, S.clients.map((c) => h('div', {class: 'row', oncontextmenu: contextMenu(() => playerItems(c))}, h('b', {class: 'grow'}, c.name), companyTag(c.company), more(() => playerItems(c), 'pm' + c.id)))) : h('div', {class: 'empty'}, t('no_players')))))];
+};
+
+function lineChart(pts, fmt) {
+  const W = 760, H = 230, L = 74, R = 14, T = 12, B = 26;
+  let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+  const pad = (hi - lo) * 0.12 || Math.max(1, Math.abs(hi) * 0.02); lo -= pad; hi += pad;
+  const raw = (hi - lo) / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map((x) => x * mag).find((x) => x >= raw);
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0], x = (v) => L + (W - L - R) * (v - t0) / (t1 - t0 || 1), y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const s = svg('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${fmt(pts[0][1])} – ${fmt(pts[pts.length - 1][1])}`});
+  const text = (px, py, anchor, v) => { const e = svg('text', {x: px, y: py, 'text-anchor': anchor}); e.textContent = v; s.append(e); };
+  // Compact labels can repeat when a value barely changes; such ticks are shown in full.
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const same = new Set(ticks.map(fmt)).size < ticks.length;
+  for (const v of ticks) { s.append(svg('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)})); text(L - 8, y(v) + 4, 'end', same ? new Intl.NumberFormat(locale(), {notation: 'compact', maximumSignificantDigits: 6}).format(v) : fmt(v)); }
+  const long = t1 - t0 > 36 * 36e5;
+  for (let i = 0; i < 4; i++) { const v = t0 + (t1 - t0) * i / 3; text(x(v), H - 6, ['start', 'middle', 'middle', 'end'][i], long ? new Date(v).toLocaleDateString(locale(), {day: 'numeric', month: 'numeric'}) : clock(v)); }
+  s.append(svg('path', {d: 'M' + pts.map((p) => `${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join('L'), fill: 'none', stroke: 'var(--chart)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke'}));
+  const line = svg('line', {y1: T, y2: H - B, stroke: 'var(--soft)', visibility: 'hidden'}), dot = svg('circle', {r: 5, fill: 'var(--chart)', stroke: 'var(--sheet)', 'stroke-width': 2, visibility: 'hidden'});
+  s.append(line, dot);
+  const tip = h('div', {class: 'tip', hidden: true}), box = h('div', {class: 'chart'}, s, tip);
+  const hide = () => { tip.hidden = true; line.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
+  s.addEventListener('pointermove', (e) => {
+    const m = s.getScreenCTM().inverse(), px = e.clientX * m.a + e.clientY * m.c + m.e;
+    const p = pts.reduce((a, b) => (Math.abs(x(b[0]) - px) < Math.abs(x(a[0]) - px) ? b : a));
+    for (const [k, v] of [['x1', x(p[0])], ['x2', x(p[0])], ['visibility', 'visible']]) line.setAttribute(k, v);
+    for (const [k, v] of [['cx', x(p[0])], ['cy', y(p[1])], ['visibility', 'visible']]) dot.setAttribute(k, v);
+    const c = s.getScreenCTM(), r = box.getBoundingClientRect(), left = x(p[0]) * c.a + c.e - r.left;
+    tip.hidden = false; tip.textContent = `${when(p[0])}: ${fmt(p[1])}`;
+    tip.style.left = Math.max(tip.offsetWidth / 2, Math.min(r.width - tip.offsetWidth / 2, left)) + 'px'; tip.style.top = y(p[1]) * c.d + c.f - r.top + 'px';
+  });
+  s.addEventListener('pointerleave', hide);
+  return box;
+}
+
+/* ---- players ---- */
+function companySelect(name, withSpectator) {
+  return h('select', {name}, withSpectator ? h('option', {value: '255'}, t('spectator')) : null, S.companies.map((c) => h('option', {value: String(c.id)}, `${c.id}. ${c.name}`)));
+}
+const reasonField = () => h('label', {class: 'field'}, t('reason'), h('input', {name: 'text', maxlength: '150'}));
+const players = {
+  write: (c) => { S.chatTo = 'client:' + c.id; go('chat'); },
+  async access(c) {
+    const d = await api('access?client=' + c.id), had = new Set(d.companies);
+    const r = await ask({title: t('access_title', c.name), help: t('access_help'), ok: t('save'), fields: h('div', {class: 'checks'}, S.companies.map((x) => h('label', {class: 'row'}, h('input', {type: 'checkbox', name: 'c' + x.id, checked: had.has(x.id)}), livery(x), h('span', {class: 'grow'}, `${x.id}. ${x.name}`))))});
+    if (!r) return;
+    const add = S.companies.filter((x) => r['c' + x.id] && !had.has(x.id)).map((x) => x.id), remove = S.companies.filter((x) => !r['c' + x.id] && had.has(x.id)).map((x) => x.id);
+    if (add.length || remove.length) { await api('access', {key: d.key, add, remove}); toast(t('access_saved')); if (S.view === 'companies') await loadView(); }
+  },
+  async move(c) { const r = await ask({title: t('move_title', c.name), ok: t('move'), fields: h('label', {class: 'field'}, t('company'), companySelect('company', true))}); if (r) { await api('action', {action: 'move', client: c.id, company: +r.company}); toast(t('moved')); } },
+  async rename(c) { const r = await ask({title: t('rename_title', c.name), ok: t('save'), fields: h('label', {class: 'field'}, t('name'), h('input', {name: 'text', value: c.name, maxlength: '24', required: true}))}); if (r) { await api('action', {action: 'rename', client: c.id, text: r.text}); toast(t('renamed')); } },
+  async kick(c) { const r = await ask({title: t('kick_title', c.name), ok: t('kick'), bad: true, fields: reasonField()}); if (r) { await api('action', {action: 'kick', client: c.id, text: r.text}); toast(t('kicked')); } },
+  async ban(c) { const r = await ask({title: t('ban_title', c.name), help: t('ban_help', c.ip), ok: t('ban'), bad: true, fields: reasonField()}); if (r) { await api('action', {action: 'ban', client: c.id, text: r.text}); toast(t('banned')); loadView().catch(report); } }
+};
+const playerItems = (c) => [c.name, [t('write'), () => players.write(c)], S.companies.length ? [t('access'), () => players.access(c)] : false, [t('move'), () => players.move(c)], [t('rename'), () => players.rename(c)],
+  companyById(c.company) ? [t('open_company', companyName(c.company)), () => pickCompany(c.company)] : false, c.web ? false : [t('copy_address'), () => copyText(c.ip)], null, [t('kick'), () => players.kick(c), 'bad'], c.web ? false : [t('ban'), () => players.ban(c), 'bad']];
+PAGES.players = () => {
+  const row = (c) => h('tr', {oncontextmenu: contextMenu(() => playerItems(c))}, h('td', {}, h('b', {}, c.name)), h('td', {}, companyTag(c.company)), h('td', {class: 'nowrap'}, c.web ? h('span', {class: 'tag'}, t('web_client')) : c.ip), h('td', {}, h('div', {class: 'row'},
+    [['write', 'w', ''], S.companies.length ? ['access', 'a', ''] : null, ['move', 'm', ''], ['kick', 'k', 'bad'], c.web ? null : ['ban', 'b', 'bad']].filter(Boolean).map(([k, f, cls]) => button(t(k), act(() => players[k](c)), 'small ' + cls, {'data-focus': f + c.id})), more(() => playerItems(c), 'pm' + c.id))));
+  const unban = (b) => act(async () => { await api('action', {action: 'unban', value: b.index}); await loadView(); }, 'unbanned');
+  return [header(t('players')), offlineNote(), h('div', {class: 'stack'},
+    h('section', {class: 'sheet'}, S.clients.length ? h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, ['name', 'company', 'address', 'actions_col'].map((k) => h('th', {}, k === 'actions_col' ? h('span', {class: 'sr'}, t('action')) : t(k))))), h('tbody', {}, S.clients.map(row)))) : h('div', {class: 'empty'}, t('no_players'))),
+    h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('bans'))), S.bans && S.bans.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, S.bans.map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {}, b.address), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans'))))];
+};
+
+/* ---- chat ---- */
+async function loadChat() { const d = await api('chat'); S.chat = d.reverse(); S.chatEnd = d.length < 100; if (S.view === 'chat') refreshView(); }
+function chatLine(m) {
+  const event = ['join', 'leave', 'rename', 'spectate', 'company', 'newcompany', 'kicked', 'money'].includes(m.kind);
+  const today = new Date(m.time).toDateString() === new Date().toDateString();
+  const tag = {private: 'c_private', admin_private: 'c_private', team: 'c_team', admin_company: 'c_team'}[m.kind];
+  const who = S.clients.find((c) => c.name === m.author);
+  return h('div', {oncontextmenu: contextMenu(() => (who ? [...playerItems(who), null] : [m.author]).concat([[t('copy_message'), () => copyText(m.text)]])), class: 'msg' + (event ? ' event' : '') + (m.kind.startsWith('admin') ? ' mine' : '')}, h('time', {}, today ? clock(m.time) : when(m.time)),
+    h('span', {}, h('b', {}, m.author), ' ', tag ? [h('span', {class: 'tag'}, t(tag) + (m.kind === 'admin_company' || m.kind === 'team' ? ': ' + companyName(m.company) : '')), ' '] : null, event ? t('c_' + m.kind) + (m.kind === 'rename' ? ': ' + m.text : m.kind === 'company' && m.company ? ' ' + companyName(m.company) : '') : m.text));
+}
+function appendChat(m) { const b = $('chat-lines'); if (!b) return; const e = b.querySelector('.empty'); if (e) e.remove(); const end = b.scrollTop + b.clientHeight > b.scrollHeight - 40; b.append(chatLine(m)); if (end) b.scrollTop = b.scrollHeight; }
+PAGES.chat = () => {
+  const [kind, id] = S.chatTo.split(':');
+  if (kind === 'client' && !S.clients.some((c) => c.id === +id)) S.chatTo = 'all';
+  const to = h('select', {'aria-label': t('to'), onchange: (e) => { S.chatTo = e.target.value; }}, h('option', {value: 'all'}, t('everyone')), S.clients.map((c) => h('option', {value: 'client:' + c.id}, c.name)), S.companies.filter((c) => S.clients.some((x) => x.company === c.id)).map((c) => h('option', {value: 'company:' + c.id}, `${t('company')}: ${c.name}`)));
+  to.value = S.chatTo;
+  const input = draft('chat', {placeholder: t('message'), 'aria-label': t('message'), maxlength: '300', autocomplete: 'off'});
+  const box = h('div', {class: 'lines', id: 'chat-lines', tabindex: '0'}, S.chatEnd || !S.chat.length ? null : h('div', {}, button(t('older'), act(async () => { const old = await api('chat?before=' + S.chat[0].id); S.chatEnd = old.length < 100; S.chat = old.reverse().concat(S.chat); drawView(); $('chat-lines').scrollTop = 0; }), 'small')), S.chat.length ? S.chat.map(chatLine) : h('div', {class: 'empty'}, t('no_chat')));
+  setTimeout(() => { box.scrollTop = box.scrollHeight; });
+  return [header(t('chat')), offlineNote(), h('section', {class: 'sheet chat'}, box, h('form', {class: 'send', onsubmit: async (e) => {
+    e.preventDefault(); const text = input.value.trim(); if (!text) return;
+    const [target, n] = to.value.split(':');
+    try { await api('chat', {target, id: +n || 0, text}); input.value = S.drafts.chat = ''; } catch (x) { report(x); }
+    input.focus();
+  }}, to, input, h('button', {class: 'btn go'}, t('send'))))];
+};
+
+/* ---- live game ---- */
+const myClient = () => S.clients.find((c) => c.web && (c.name === S.me.name || c.name.startsWith(S.me.name + '#')));
+const playBox = () => h('label', {class: 'row nowrap'}, t('play_for'), h('select', {id: 'play-as', onchange: (e) => act(() => takeCompany(+e.target.value))()}, h('option', {value: '255'}, t('spectator')), S.companies.map((c) => h('option', {value: String(c.id)}, `${c.id}. ${c.name}`))));
+function drawLiveBar() {
+  const bar = $('live-bar'); if (!bar || bar.contains(document.activeElement)) return;
+  const me = myClient();
+  bar.replaceChildren(h('h2', {}, t('live')), h('span', {class: 'soft grow'}, t('live_hint')), me ? playBox() : '', button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), () => $('stage').requestFullscreen().catch(() => {}), 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
+  if (me) $('play-as').value = String(me.company);
+}
+function drawLive() {
+  const box = $('live');
+  if (S.live === 'on') {
+    if (!$('stage') || !$('stage').querySelector('iframe')) {
+      const frame = h('iframe', {src: `game/?name=${encodeURIComponent(S.me.name)}&lang=${LANG}`, title: t('live'), allow: 'fullscreen; autoplay'});
+      frame.addEventListener('load', () => frame.contentWindow.focus());
+      box.replaceChildren(h('div', {class: 'bar', id: 'live-bar'}), h('div', {class: 'stage', id: 'stage'}, frame));
+    }
+    drawLiveBar();
+  } else {
+    box.replaceChildren(h('div', {class: 'stage', id: 'stage'}, h('div', {class: 'gate'}, h('h1', {}, t('live_title')), h('p', {}, t(S.game.connected ? 'live_help' : 'e_offline')), button(t('live_start'), () => { S.live = 'on'; drawLive(); }, 'go', {disabled: !S.game.connected}))));
+  }
+}
+async function takeCompany(id) {
+  const me = myClient(); if (!me) return;
+  await api('action', {action: 'move', client: me.id, company: id});
+  toast(t(id === 255 ? 'now_watching' : 'now_playing', companyName(id)));
+}
+/** Opens the live game and takes the company over as if this administrator played it. */
+async function playAs(id) {
+  if (S.view !== 'live') go('live');
+  if (S.live === 'on' && S.joined && myClient()) { await takeCompany(id); return; }
+  S.playAs = id; toast(t('play_wait'));
+  if (S.live !== 'on') { S.live = 'on'; S.joined = false; drawLive(); }
+}
+function liveJoined(name) {
+  if (S.live !== 'on' || !(name === S.me.name || name.startsWith(S.me.name + '#'))) return;
+  S.joined = true;
+  if (S.playAs) { const id = S.playAs; S.playAs = null; setTimeout(() => takeCompany(id).catch(report), 700); }
+  if (S.goLive) { const at = S.goLive; S.goLive = null; setTimeout(() => liveGoto(...at), 1500); }
+}
+function liveGoto(x, y) { const f = document.querySelector('#stage iframe'); try { f.contentWindow.openttd_goto(x, y); } catch (e) { /* the game is still loading */ } }
+/** Shows a tile in the live game. */
+function liveShow(x, y) {
+  if (S.view !== 'live') go('live');
+  if (S.live === 'on' && S.joined) { liveGoto(x, y); return; }
+  S.goLive = [x, y];
+  if (S.live !== 'on') { S.live = 'on'; S.joined = false; drawLive(); }
+}
+
+/* ---- settings ---- */
+async function loadSettings() {
+  if (!S.meta) S.meta = await (await fetch('settings.json')).json();
+  S.settings = S.game.connected ? await api('settings') : null;
+}
+const tr = (e, k) => (LANG === 'cs' ? e[k + 'Cs'] : e[k + 'En']);
+const settingTitle = (e) => e[LANG] || e.en || e.name.split('.').slice(1).join('.').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+function settingVisible(e) {
+  if (e.client || HIDDEN_GROUPS.has(e.group)) return false;
+  if (S.target === 'next' ? e.scope !== 'game' : e.newgame) return false;
+  return true;
+}
+function showValue(e, v) {
+  if (e.type === 'bool') return t(v === 'true' || +v === 1 ? 'on' : 'off');
+  const o = e.options && e.options.find((x, i) => x[0] === +v || (e.names && e.names[i] === v));
+  if (o) return LANG === 'cs' ? o[2] : o[1];
+  if (e.type === 'enum') return (e.names || [])[v] || v;
+  if (+v === 0 && e.zeroEn) return tr(e, 'zero');
+  const u = tr(e, 'unit'); return u && u.includes('%') ? u.replace('%', num(+v)) : num(+v);
+}
+function control(e, value) {
+  const off = !!e.locked && S.target === 'current';
+  const put = async (v, el) => {
+    if (el) el.disabled = true;
+    try { await api('settings', {name: e.name, value: String(v), target: S.target}); toast(t('saved_setting')); } catch (x) { report(x); }
+    await loadSettings().catch(report); drawView();
+  };
+  const label = settingTitle(e);
+  if (e.type === 'bool') return h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: value === 'true', disabled: off, 'aria-label': label, onchange: (x) => put(x.target.checked, x.target)}), h('span'));
+  if (e.type === 'enum' || e.options) {
+    const items = e.options ? e.options.map((o, i) => [e.names ? e.names[i] : String(o[0]), LANG === 'cs' ? o[2] : o[1]]) : (e.names || []).map((n) => [n, n]);
+    if (!items.some((i) => i[0] === value)) items.push([value, value]);
+    const s = h('select', {disabled: off, 'aria-label': label, onchange: (x) => put(x.target.value, x.target)}, items.map(([v, l]) => h('option', {value: v}, l)));
+    s.value = value; return s;
+  }
+  if (e.name === 'network.server_password') return h('div', {class: 'row'}, gameSecret('server', 'server_password'));
+  const b = h('button', {class: 'btn go small', hidden: true}, t('save'));
+  const i = h('input', {type: e.type === 'int' ? 'number' : 'text', value, min: e.type === 'int' ? String(e.min) : null, max: e.type === 'int' ? String(e.max) : null, disabled: off, 'aria-label': label, maxlength: '200', oninput: () => { b.hidden = i.value === value; }});
+  return h('form', {class: 'row', onsubmit: (x) => { x.preventDefault(); put(i.value, b); }}, b, i);
+}
+function option(e) {
+  const vals = S.target === 'next' ? S.settings.next : S.settings.current, v = vals[e.name];
+  const u = tr(e, 'unit');
+  const info = [];
+  if (e.type === 'int' && !e.options) { if (u && u !== '%' && u.includes('%')) info.push(showValue(e, v)); info.push(t('range', num(e.min), num(e.max))); }
+  if (e.def !== undefined) info.push(t('default_value', showValue(e, e.def)));
+  const stored = S.target === 'current' && S.settings.managed.includes(e.name);
+  return h('div', {class: 'opt'}, h('div', {class: 'what'}, h('div', {}, settingTitle(e), ' ', stored ? h('button', {class: 'tag', type: 'button', title: t('stored_help'), style: {background: 'none', cursor: 'pointer'}, onclick: act(async () => { await api('settings', {name: e.name, target: 'release'}); await loadSettings(); drawView(); }, 'released')}, t('stored')) : null),
+    tr(e, 'help') ? h('div', {class: 'help'}, tr(e, 'help')) : null, h('div', {class: 'help'}, h('code', {}, e.name), info.length ? ' ' + info.join('; ') : ''), e.locked && S.target === 'current' ? h('div', {class: 'help'}, t('locked')) : null),
+  h('div', {class: 'ctl'}, control(e, v)));
+}
+/** One broken entry must never take the whole page down. */
+const safeOption = (e) => { try { return option(e); } catch (x) { console.error(e.name, x); return h('div', {class: 'opt'}, h('div', {class: 'what'}, settingTitle(e), h('div', {class: 'help'}, h('code', {}, e.name)))); } };
+PAGES.settings = () => {
+  const head = header(t('settings'), segment(S.target, [['current', t('this_game')], ['next', t('next_game')]], (v) => { S.target = v; drawView(); }));
+  if (!S.game.connected) return [head, offlineNote()];
+  if (!S.settings || !S.meta) return [head, h('div', {class: 'empty'}, t('working'))];
+  const vals = S.target === 'next' ? S.settings.next : S.settings.current;
+  const all = S.meta.settings.filter((e) => settingVisible(e) && e.name in vals);
+  const plain = plainText, q = plain(S.find.trim());
+  const level = (e) => S.expert || e.level < 2;
+  const groups = [...new Set(all.filter(level).map((e) => e.group))].sort((a, b) => (a === 'NETWORK' ? -1 : b === 'NETWORK' ? 1 : a === 'OTHER' ? 1 : b === 'OTHER' ? -1 : 0));
+  if (!groups.includes(S.cat)) S.cat = groups[0];
+  const gname = (g) => (S.meta.groups[g] || [g, g])[LANG === 'cs' ? 1 : 0];
+  const list = q ? all.filter((e) => plain([e.name, e.en, e.cs, e.helpEn, e.helpCs].join(' ')).includes(q)) : all.filter((e) => e.group === S.cat && level(e));
+  const subs = [...new Set(list.map((e) => (q ? '' : e.sub || '')))];
+  const search = h('input', {type: 'search', id: 'find', placeholder: t('search'), 'aria-label': t('search'), value: S.find, oninput: (e) => { S.find = e.target.value; const p = e.target.selectionStart; drawView(); $('find').focus(); $('find').setSelectionRange(p, p); }});
+  return [head, S.target === 'next' ? h('div', {class: 'note', style: {marginBottom: '18px'}}, t('next_help')) : null, h('div', {class: 'set'},
+    h('div', {class: 'stack', style: {gap: '12px'}}, search, h('div', {class: 'cats'}, groups.map((g) => h('button', {type: 'button', 'aria-pressed': String(!q && g === S.cat), onclick: () => { S.cat = g; S.find = ''; drawView(); $('main').scrollTop = 0; }}, gname(g)))), h('label', {class: 'row', style: {flexWrap: 'nowrap'}}, h('input', {type: 'checkbox', checked: S.expert, onchange: (e) => { S.expert = e.target.checked; drawView(); }}), t('expert'))),
+    h('div', {class: 'stack'}, list.length ? subs.map((s) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, q ? t('all_found') : s ? gname(s) : gname(S.cat))), list.filter((e) => q || (e.sub || '') === s).slice(0, 80).map(safeOption))) : h('div', {class: 'empty'}, t('none_found'))))];
+};
+
+/* ---- saves ---- */
+PAGES.saves = () => {
+  const reload = () => loadView();
+  const file = h('input', {type: 'file', accept: '.sav', class: 'sr', tabindex: '-1', onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    try { toast(t('working')); await api('saves/file?name=' + encodeURIComponent(f.name), undefined, {method: 'PUT', body: f}); toast(t('uploaded')); await reload(); } catch (e) { report(e); }
+    file.value = '';
+  }});
+  const name = draft('save', {placeholder: t('save_as'), 'aria-label': t('save_as'), maxlength: '90', required: true});
+  const load = async (s) => { if (await ask({title: t('load_ask', s.name), help: t('load_help'), ok: t('load')})) { toast(t('working')); await api('saves', {action: 'load', name: s.name, auto: s.auto}); toast(t('loading_game')); await reload(); } };
+  const drop = async (s) => { if (await ask({title: t('delete_ask', s.name), help: t('delete_help'), ok: t('delete'), bad: true})) { await api('saves', {action: 'delete', name: s.name, auto: s.auto}); toast(t('deleted')); await reload(); } };
+  const url = (s) => `api/saves/file?name=${encodeURIComponent(s.name)}&auto=${s.auto ? 1 : 0}`;
+  const items = (s) => [s.name, S.game.connected ? [t('load'), () => load(s)] : false, [t('download'), () => { h('a', {href: url(s), download: s.name}).click(); }], null, [t('delete'), () => drop(s), 'bad']];
+  const row = (s) => h('tr', {oncontextmenu: contextMenu(() => items(s))}, h('td', {}, s.name.replace(/\.sav$/i, ''), ' ', s.auto ? h('span', {class: 'tag'}, t('autosave')) : null), h('td', {class: 'nowrap'}, when(s.time)), h('td', {class: 'num'}, bytes(s.size)), h('td', {}, h('div', {class: 'row', style: {justifyContent: 'flex-end'}},
+    S.game.connected ? button(t('load'), act(() => load(s)), 'small') : null, h('a', {class: 'btn small', style: {textDecoration: 'none', color: 'inherit'}, href: url(s), download: s.name}, t('download')), button(t('delete'), act(() => drop(s)), 'small bad'))));
+  return [header(t('saves'), button(t('upload'), () => file.click()), file, S.game.connected ? button(t('new_map'), act(async () => {
+    const r = await ask({title: t('new_map_ask'), help: t('new_map_help'), ok: t('create'), bad: true, fields: h('label', {class: 'field'}, t('seed'), h('input', {name: 'value', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '10'}))});
+    if (r) { await api('action', {action: 'newgame', value: r.value}); toast(t('map_created')); }
+  }), 'bad') : null), offlineNote(), h('div', {class: 'stack'},
+    S.game.connected ? h('form', {class: 'row', onsubmit: async (e) => { e.preventDefault(); try { await api('saves', {action: 'save', name: name.value.trim()}); toast(t('game_saved')); S.drafts.save = ''; await new Promise((r) => setTimeout(r, 1500)); await reload(); } catch (x) { report(x); } }}, name, h('button', {class: 'btn go'}, t('save_game'))) : null,
+    h('section', {class: 'sheet'}, !S.saves ? h('div', {class: 'empty'}, t('working')) : S.saves.length ? h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('file')), h('th', {}, t('time')), h('th', {class: 'num'}, t('size')), h('th', {}, h('span', {class: 'sr'}, t('action'))))), h('tbody', {}, S.saves.map(row)))) : h('div', {class: 'empty'}, t('no_saves'))))];
+};
+
+/* ---- console ---- */
+PAGES.console = () => {
+  let pos = S.consoleHistory.length;
+  const input = draft('console', {placeholder: t('command'), 'aria-label': t('command'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '450', onkeydown: (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault(); pos = Math.max(0, Math.min(S.consoleHistory.length, pos + (e.key === 'ArrowUp' ? -1 : 1))); input.value = S.drafts.console = S.consoleHistory[pos] || '';
+  }});
+  const box = h('div', {class: 'lines log', id: 'console-lines', tabindex: '0'}, S.console.length ? null : h('div', {class: 'soft'}, t('console_help')), S.console.map(([x, c]) => h('div', {class: c}, x)));
+  setTimeout(() => { box.scrollTop = box.scrollHeight; });
+  return [header(t('console')), offlineNote(), h('section', {class: 'sheet chat'}, box, h('form', {class: 'send', onsubmit: async (e) => {
+    e.preventDefault(); const c = input.value.trim(); if (!c) return;
+    S.consoleHistory.push(c); pos = S.consoleHistory.length; input.value = S.drafts.console = ''; pushConsole('> ' + c, 'in');
+    try { const r = await api('console', {command: c}); if (!r.lines || !r.lines.length) pushConsole(t('no_output'), 'soft'); else r.lines.forEach((l) => pushConsole(l)); } catch (x) { report(x); }
+  }}, input, h('button', {class: 'btn go'}, t('run'))))];
+};
+
+/* ---- records ---- */
+async function loadRecords() { if (S.recordTab === 'actions') S.audit = await api('audit'); else S.log = (await api('log')).text; }
+PAGES.records = () => {
+  const tab = (v) => { S.recordTab = v; drawView(); loadView().catch(report); };
+  let body;
+  if (S.recordTab === 'actions') body = S.audit && S.audit.length ? h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, ['time', 'who', 'action', 'detail'].map((k) => h('th', {}, t(k))))), h('tbody', {}, S.audit.map((a) => h('tr', {}, h('td', {class: 'nowrap'}, when(a.time)), h('td', {}, a.admin), h('td', {class: 'nowrap'}, TEXT['a_' + a.action] ? t('a_' + a.action) : a.action), h('td', {style: {overflowWrap: 'anywhere'}}, a.detail)))))) : h('div', {class: 'empty'}, t(S.audit ? 'nothing_yet' : 'working'));
+  else { body = h('div', {class: 'lines log', style: {height: 'calc(100dvh - 170px)'}, tabindex: '0'}, S.log === null ? t('working') : S.log || t('nothing_yet')); setTimeout(() => { body.scrollTop = body.scrollHeight; }); }
+  return [header(t('records'), segment(S.recordTab, [['actions', t('actions')], ['log', t('server_log')]], tab), button(t('refresh'), act(loadView))), h('section', {class: 'sheet'}, body)];
+};
+
+/* ---- administrators ---- */
+PAGES.admins = () => {
+  const pw = (name, label, ac) => passwordField(name, label, {autocomplete: ac, required: true, minlength: ac === 'new-password' ? '10' : null, placeholder: ac === 'new-password' ? t('password_rule') : null});
+  const mine = h('form', {class: 'pad stack', style: {gap: '14px', padding: '14px 16px'}, onsubmit: async (e) => { e.preventDefault(); try { const d = Object.fromEntries(new FormData(mine)), wrong = samePasswords(d); if (wrong) throw new ApiError(wrong); await api('profile', d); mine.reset(); toast(t('password_changed')); } catch (x) { report(x); } }}, h('input', {type: 'text', class: 'sr', autocomplete: 'username', value: S.me.name, tabindex: '-1', 'aria-hidden': 'true', readOnly: true}), pw('old', 'old_password', 'current-password'), pw('new', 'new_password', 'new-password'), pw('repeat', 'repeat_password', 'new-password'), h('div', {}, h('button', {class: 'btn go'}, t('change_password'))));
+  return [header(t('admins'), button(t('add_admin'), act(async () => {
+    const r = await ask({title: t('add_admin'), ok: t('add_admin'), check: samePasswords, fields: [h('label', {class: 'field'}, t('user_name'), h('input', {name: 'name', required: true, pattern: '[A-Za-z0-9._\\-]{2,32}', autocomplete: 'off', autocapitalize: 'none'})), pw('password', 'password', 'new-password'), pw('repeat', 'repeat_password', 'new-password')]});
+    if (r) { await api('admins', {action: 'create', ...r}); toast(t('admin_created')); await loadView(); }
+  }), 'go')), h('div', {class: 'split'}, h('section', {class: 'sheet'}, h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('name')), h('th', {}, t('added')), h('th', {}, t('last_login')), h('th', {}, h('span', {class: 'sr'}, t('action'))))), h('tbody', {}, (S.admins || []).map((a) => h('tr', {}, h('td', {}, h('b', {}, a.name)), h('td', {class: 'nowrap'}, when(a.created)), h('td', {class: 'nowrap'}, a.lastLogin ? when(a.lastLogin) : t('never')), h('td', {class: 'num'}, a.name === S.me.name ? null : button(t('remove'), act(async () => { if (await ask({title: t('admin_delete_ask', a.name), help: t('admin_delete_help'), ok: t('remove'), bad: true})) { await api('admins', {action: 'delete', id: a.id}); toast(t('admin_deleted')); await loadView(); } }), 'small bad')))))))),
+    h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('my_password'))), mine))];
+};

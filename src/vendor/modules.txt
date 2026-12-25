@@ -1,0 +1,32 @@
+# filippo.io/edwards25519 v1.2.0 => ./third_party/edwards25519
+## explicit; go 1.24.0
+filippo.io/edwards25519
+filippo.io/edwards25519/field
+# github.com/coder/websocket v1.8.17 => ./third_party/websocket
+## explicit; go 1.26
+github.com/coder/websocket
+github.com/coder/websocket/internal/bpool
+github.com/coder/websocket/internal/errd
+github.com/coder/websocket/internal/util
+github.com/coder/websocket/internal/wsjs
+# github.com/go-sql-driver/mysql v1.11.0 => ./third_party/mysql
+## explicit; go 1.25.0
+github.com/go-sql-driver/mysql
+github.com/go-sql-driver/mysql/internal/compression
+# golang.org/x/crypto v0.62.0 => ./third_party/crypto
+## explicit; go 1.26.0
+golang.org/x/crypto/argon2
+golang.org/x/crypto/blake2b
+golang.org/x/crypto/chacha20
+golang.org/x/crypto/chacha20poly1305
+golang.org/x/crypto/internal/alias
+golang.org/x/crypto/internal/poly1305
+# golang.org/x/sys v0.51.0 => ./third_party/sys
+## explicit; go 1.26.0
+golang.org/x/sys/cpu
+# filippo.io/edwards25519 => ./third_party/edwards25519
+# github.com/coder/websocket => ./third_party/websocket
+# github.com/go-sql-driver/mysql => ./third_party/mysql
+# github.com/klauspost/compress => ./third_party/compress
+# golang.org/x/crypto => ./third_party/crypto
+# golang.org/x/sys => ./third_party/sys

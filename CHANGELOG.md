@@ -1,0 +1,60 @@
+# Changelog
+
+## 1.2.0 (2026-12-25)
+
+Updates
+
+* New page Updates: check for new versions on GitHub and install them from the web interface
+* Releases are signed, online updates install only packages with valid signatures
+* The address of the releases can be changed
+* A failed upgrade restores the previous program, database and system files
+
+Fixed
+
+* The map could not be drawn ("EOF") on servers with several processors
+* The live game was disconnected as too slow ("Your computer is too slow") after 15 seconds in a background browser tab, and it needs less power behind other pages
+* The help for adding a player by key described a wrong place
+
+License
+
+* OpenTTDAdmin is now under the MIT License. The included parts of OpenTTD stay under the GPL, version 2
+
+## 1.1.0 (2026-12-25)
+
+Companies and players
+
+* Edit companies: money, loan, loan limit, name, manager, colours, automatic renewal
+* Vehicles of a company: rename, start, stop, send to depot, sell; one by one or all at once
+* Company passwords, shown and changed on the web, used in the game chat with `!join` and `!password`
+* Access per player: every stored key is listed and can be removed, companies of a player are ticked in a list
+* Play as a company in the live game
+* Rename players
+
+World
+
+* New page World: towns, industries, stations and signs with their operations, and newspapers to all players
+* The map is drawn by OpenTTD with its real graphics, down to single vehicles
+* Operations on the map: raise, lower, level, demolish, plant trees, found towns, build industries, place signs
+
+Interface
+
+* Menus on the right mouse button in tables and on the map
+* The pause button reacts at once, is easy to see and available on every page
+* Passwords are entered twice and can be shown with an eye, also those stored on the server
+* Dark appearance by default
+* Joining, leaving and moving players appear in the chat history
+
+Fixed
+
+* "World generation" and "New games" in the game settings could not be opened
+* The time limit for entering the password was hidden like a password
+* Landscape and town names of new games are offered as lists
+
+## 1.0.0 (2026-12-25)
+
+First release.
+
+* Live OpenTTD 16.0 client in the browser
+* Players, companies, chat, game settings, saved games, map, console, records, administrators
+* English and Czech interface
+* Interactive installer with nginx, MariaDB, self-signed certificate and iptables; unattended upgrade

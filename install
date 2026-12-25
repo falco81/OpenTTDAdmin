@@ -1,0 +1,478 @@
+#!/bin/bash
+# OpenTTDAdmin installer. Run "./install --help" for the options.
+set -Eeuo pipefail
+umask 022
+
+here=$(dirname "$(readlink -f "$0")")
+app=/opt/OpenTTDAdmin
+etc=/etc/OpenTTDAdmin
+state=$etc/install.conf
+config=$etc/config.json
+unit=/etc/systemd/system/openttdadmin.service
+update_unit=/etc/systemd/system/openttdadmin-update@.service
+rules=/etc/polkit-1/rules.d/50-OpenTTDAdmin.rules
+site=/etc/nginx/conf.d/OpenTTDAdmin.conf
+data=/var/lib/OpenTTDAdmin
+backup=$data/before-upgrade
+client_version=16.0
+version=$(<"$here/VERSION")
+
+usage() {
+    cat <<EOF
+OpenTTDAdmin $version installer
+
+Usage: ./install [OPTION]
+
+  (no option)   Install OpenTTDAdmin. Asks for the settings and sets up nginx,
+                MariaDB, a self-signed certificate, the firewall and the service.
+  --upgrade     Upgrade an existing installation offline, without asking anything.
+                Settings, database, certificate and administrators are kept.
+                If anything fails, the previous version is restored.
+  --help        Show this help.
+  --version     Show the version.
+
+Installed files:
+  $app             program and web files
+  $etc             configuration, certificate and key (tls/)
+  <OpenTTD directory>/game/OpenTTDAdmin
+  $site
+  $unit
+  $update_unit
+  $data
+
+The signature of the release is checked by updates from the web interface only, never by
+this script. It therefore also works when the release key has been replaced.
+
+Replace the certificate:
+  copy yours to $etc/tls/server.crt and server.key,
+  then run: systemctl reload nginx
+
+Create an administrator or reset a password:
+  $app/bin/openttdadmin set-password NAME
+  (type the password and press Enter)
+EOF
+}
+
+say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
+info() { printf '  %s\n' "$*"; }
+warn() { printf '\033[33m  Warning: %s\033[0m\n' "$*" >&2; }
+die()  { printf '\033[31mError: %s\033[0m\n' "$*" >&2; exit 1; }
+trap 'die "the installation stopped at line $LINENO ($BASH_COMMAND)"' ERR
+
+ask() { # ask VARIABLE "question" "default" "regular expression" "hint"
+    local answer
+    while :; do
+        read -r -p "  $2${3:+ [$3]}: " answer || die "no answer was given"
+        answer=${answer:-$3}
+        if [[ $answer =~ $4 ]]; then printf -v "$1" '%s' "$answer"; return; fi
+        info "$5"
+    done
+}
+
+confirm() { # confirm "question" default(y/n)
+    local answer hint='[y/N]'
+    [ "$2" = y ] && hint='[Y/n]'
+    read -r -p "  $1 $hint: " answer || die "no answer was given"
+    [[ ${answer:-$2} =~ ^[Yy] ]]
+}
+
+ask_password() {
+    local again
+    while :; do
+        read -r -s -p "  Password (at least 10 characters): " admin_password || die "no answer was given"; echo
+        if [ ${#admin_password} -lt 10 ]; then info "The password is too short."; continue; fi
+        read -r -s -p "  Repeat the password: " again; echo
+        [ "$admin_password" = "$again" ] && return
+        info "The passwords differ."
+    done
+}
+
+check_system() {
+    [ "$(id -u)" = 0 ] || die "run this script as root"
+    [ "$(uname -m)" = x86_64 ] || die "only x86_64 systems are supported"
+    command -v systemctl >/dev/null || die "systemd is required"
+    ( cd "$here" && sha256sum --quiet -c SHA256SUMS ) || die "the package is damaged, download it again"
+    [ -x "$here/renderer/openttd" ] || die "the package is incomplete, download it again"
+    "$here/bin/openttdadmin" version >/dev/null || die "the program does not run on this processor"
+    local id='' id_like='' version_id=''
+    id=$(. /etc/os-release; echo "$ID"); id_like=$(. /etc/os-release; echo "${ID_LIKE:-}"); version_id=$(. /etc/os-release; echo "$VERSION_ID")
+    if ! [[ " $id $id_like " =~ \ (rhel|fedora)\  && $version_id == 9* ]]; then
+        warn "tested for Enterprise Linux 9, this system is $id $version_id"
+    fi
+}
+
+cfg_value() { # cfg_value FILE KEY
+    sed -n "s/^$2 *= *//p" "$1" | head -n1 | sed 's/^"\(.*\)"$/\1/'
+}
+
+check_openttd() {
+    [ -x "$openttd_dir/openttd" ] || die "$openttd_dir/openttd was not found"
+    [ -f "$openttd_dir/openttd.cfg" ] && [ -f "$openttd_dir/secrets.cfg" ] || die "openttd.cfg or secrets.cfg is missing in $openttd_dir, start the game server once first"
+    systemctl cat "$service" >/dev/null 2>&1 || die "the service $service does not exist"
+    user=$(systemctl show -p User --value "$service")
+    [ -n "$user" ] && [ "$user" != root ] || die "$service must run as an ordinary user, not as root"
+    group=$(id -gn "$user")
+    game_port=$(cfg_value "$openttd_dir/openttd.cfg" server_port); game_port=${game_port:-3979}
+    admin_port=$(cfg_value "$openttd_dir/openttd.cfg" server_admin_port); admin_port=${admin_port:-3977}
+    local found
+    found=$(cd / && runuser -u "$user" -- "$openttd_dir/openttd" -h 2>/dev/null | sed -n 's/^OpenTTD \([^ ]*\).*/\1/p' | head -n1 || true)
+    if [ "$found" != "$client_version" ]; then
+        warn "the server is OpenTTD ${found:-unknown}, but this package contains the browser client $client_version."
+        warn "The live game only works when both versions are the same. Everything else is not affected."
+    fi
+}
+
+ensure_admin_password() {
+    [ -n "$(cfg_value "$openttd_dir/secrets.cfg" admin_password)" ] && return
+    say "Setting an OpenTTD admin password (the game server restarts)"
+    local active=0
+    systemctl is-active --quiet "$service" && active=1
+    systemctl stop "$service" # the game rewrites its configuration when it stops
+    sed -i '/^admin_password *=/d' "$openttd_dir/secrets.cfg"
+    sed -i "/^\[network\]/a admin_password = $(openssl rand -hex 16)" "$openttd_dir/secrets.cfg"
+    [ "$active" = 0 ] || systemctl start "$service"
+}
+
+newest_stream() { # enable the newest module stream of a package that is not installed yet
+    local stream
+    rpm -q "$2" >/dev/null 2>&1 && return
+    stream=$(dnf -q module list "$1" 2>/dev/null | awk -v m="$1" '$1 == m && $2 ~ /^[0-9.]+$/ { print $2 }' | sort -V | tail -n1 || true)
+    [ -z "$stream" ] || { info "Using $1 $stream"; dnf -q -y module enable "$1:$stream" >/dev/null; }
+}
+
+install_packages() {
+    say "Installing nginx and MariaDB"
+    had_mariadb=1; rpm -q mariadb-server >/dev/null 2>&1 || had_mariadb=0
+    newest_stream nginx nginx
+    newest_stream mariadb mariadb-server
+    dnf -y install nginx mariadb-server polkit openssl xz
+}
+
+setup_database() {
+    say "Preparing the database"
+    if [ "$had_mariadb" = 0 ]; then
+        printf '# Written by OpenTTDAdmin: local access only.\n[mysqld]\nbind-address = 127.0.0.1\n' > /etc/my.cnf.d/OpenTTDAdmin.cnf
+    fi
+    systemctl enable --now mariadb
+    local client=mariadb socket
+    command -v mariadb >/dev/null || client=mysql
+    socket=$("$client" -NBe 'SELECT @@socket') || die "root cannot open the local MariaDB server. If root has a password, put it into /root/.my.cnf and run the installer again"
+    db_password=$(openssl rand -hex 24)
+    "$client" <<EOF
+CREATE DATABASE IF NOT EXISTS openttdadmin CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'openttdadmin'@'localhost' IDENTIFIED BY '$db_password';
+ALTER USER 'openttdadmin'@'localhost' IDENTIFIED BY '$db_password';
+GRANT ALL PRIVILEGES ON openttdadmin.* TO 'openttdadmin'@'localhost';
+FLUSH PRIVILEGES;
+EOF
+    db_socket=$socket
+}
+
+write_config() {
+    install -d -m 0755 "$etc"
+    install -m 0640 -o root -g "$group" /dev/null "$config"
+    cat > "$config" <<EOF
+{
+  "listen": "127.0.0.1:$web_port",
+  "game_address": "127.0.0.1:$game_port",
+  "admin_address": "127.0.0.1:$admin_port",
+  "openttd_dir": "$openttd_dir",
+  "openttd_service": "$service",
+  "web_dir": "$app/web",
+  "database": {
+    "address": "$db_socket",
+    "name": "openttdadmin",
+    "user": "openttdadmin",
+    "password": "$db_password"
+  }
+}
+EOF
+    {
+        echo "# Written by the OpenTTDAdmin installer, used by --upgrade."
+        printf '%s=%q\n' host "$host" openttd_dir "$openttd_dir" service "$service" web_port "$web_port"
+    } > "$state"
+}
+
+setup_certificate() {
+    install -d -m 0750 "$etc/tls"
+    [ -s "$etc/tls/server.crt" ] && [ -s "$etc/tls/server.key" ] && return
+    say "Creating a self-signed certificate for $host"
+    ( umask 077; openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 825 \
+        -keyout "$etc/tls/server.key" -out "$etc/tls/server.crt" \
+        -subj "/CN=$host" -addext "subjectAltName=DNS:$host" 2>/dev/null )
+    chmod 0644 "$etc/tls/server.crt"
+}
+
+# Write a generated file, but keep one that the administrator has edited.
+put() { # put TARGET < contents
+    local new sum
+    sum=$etc/.generated-$(basename "$1")
+    new=$(mktemp)
+    cat > "$new"
+    if [ -f "$1" ] && [ -f "$sum" ] && ! sha256sum --status -c "$sum" 2>/dev/null && ! cmp -s "$new" "$1"; then
+        install -m 0644 "$new" "$1.new"
+        warn "$1 was changed by hand and is kept. The current version is in $1.new"
+    else
+        install -m 0644 "$new" "$1"
+        sha256sum "$1" > "$sum"
+    fi
+    rm -f "$new"
+}
+
+fill() { # fill TEMPLATE
+    sed -e "s|@USER@|$user|g; s|@GROUP@|$group|g; s|@OPENTTD_DIR@|$openttd_dir|g; s|@SERVICE@|$service|g" \
+        -e "s|@HOSTNAME@|$host|g; s|@PORT@|$web_port|g; s|@CERT@|$etc/tls/server.crt|g; s|@KEY@|$etc/tls/server.key|g" \
+        -e "s|@HTTP2_LISTEN@|$http2_listen|g; s|@HTTP2_ON@|$http2_on|g" "$here/deploy/$1"
+}
+
+setup_system_files() {
+    say "Writing the service and web server configuration"
+    local nginx_version
+    nginx_version=$(nginx -v 2>&1 | sed 's/.*nginx\///; s/ .*//')
+    if [ "$(printf '%s\n1.25.1\n' "$nginx_version" | sort -V | head -n1)" = 1.25.1 ]; then
+        http2_listen='' http2_on='    http2 on;\n'
+    else
+        http2_listen=' http2' http2_on=''
+    fi
+    install -d -m 0755 "$data"
+    fill openttdadmin.service.in | put "$unit"
+    fill openttdadmin-update.service.in | put "$update_unit"
+    fill polkit.rules.in | put "$rules"
+    fill nginx.conf.in | put "$site"
+    if command -v getenforce >/dev/null && [ "$(getenforce)" != Disabled ]; then
+        setsebool -P httpd_can_network_connect 1 || warn "SELinux may block nginx, run: setsebool -P httpd_can_network_connect 1"
+    fi
+    nginx -t || die "nginx refuses its configuration, see the message above"
+    systemctl daemon-reload
+}
+
+copy_program() {
+    say "Copying the program"
+    rm -rf "$app.new"
+    install -d "$app.new"
+    cp -r "$here"/{bin,web,renderer,VERSION,README.md,CHANGELOG.md,LICENSE.md,THIRD-PARTY.md,LICENSES} "$app.new/"
+    chown -R root:root "$app.new"
+    rm -rf "$app.old"
+    [ ! -d "$app" ] || mv "$app" "$app.old"
+    mv "$app.new" "$app"
+    ! command -v restorecon >/dev/null || restorecon -R "$app" || true
+}
+
+copy_game_script() {
+    say "Copying the game script for company and world editing"
+    local dir=$openttd_dir/game/OpenTTDAdmin
+    install -d -m 0755 -o "$user" -g "$group" "$openttd_dir/game" "$dir"
+    install -m 0644 -o "$user" -g "$group" "$here"/gamescript/*.nut "$dir/"
+}
+
+firewall_file() { # firewall_file FILE TEST_COMMAND SERVICE NETWORK...
+    local file=$1 tester=$2 unit_name=$3 new net rules_text='#OpenTTDAdmin'
+    shift 3
+    [ -f "$file" ] || return 0
+    if grep -q '^#OpenTTDAdmin' "$file"; then info "$file already contains the rules"; return 0; fi
+    for net in "$@"; do
+        [ "$net" = any ] && net='' || net="-s $net "
+        rules_text+=$'\n'"-A INPUT ${net}-p tcp -m state --state NEW -m tcp --dport 80 -j ACCEPT"
+        rules_text+=$'\n'"-A INPUT ${net}-p tcp -m state --state NEW -m tcp --dport 443 -j ACCEPT"
+    done
+    new=$(mktemp)
+    # The rules belong in front of the final REJECT or DROP, otherwise in front of COMMIT.
+    awk -v text="$rules_text" '
+        { line[NR] = $0 }
+        /^-A INPUT -j (REJECT|DROP)/ && !at { at = NR }
+        /^COMMIT/ && !end { end = NR }
+        END { if (!at) at = end; for (i = 1; i <= NR; i++) { if (i == at) print text "\n"; print line[i] } }' "$file" > "$new"
+    if "$tester" --test "$new"; then
+        cat "$new" > "$file"
+        ! systemctl is-active --quiet "$unit_name" || systemctl reload "$unit_name"
+        info "Opened ports 80 and 443 in $file"
+    else
+        warn "$file was not changed, because the new rules did not pass the test"
+    fi
+    rm -f "$new"
+}
+
+setup_firewall() {
+    [ "$open_firewall" = 1 ] || return 0
+    say "Opening the firewall"
+    if systemctl is-active --quiet firewalld; then
+        [ -z "$networks" ] || warn "limiting to networks is only supported with iptables, the ports are open to everyone"
+        firewall-cmd -q --permanent --add-service=http --add-service=https && firewall-cmd -q --reload
+        return
+    fi
+    local net v4=() v6=()
+    for net in $networks; do [[ $net == *:* ]] && v6+=("$net") || v4+=("$net"); done
+    [ -n "$networks" ] || { v4=(any); v6=(any); }
+    [ ${#v4[@]} = 0 ] || firewall_file /etc/sysconfig/iptables iptables-restore iptables "${v4[@]}"
+    [ ${#v6[@]} = 0 ] || firewall_file /etc/sysconfig/ip6tables ip6tables-restore ip6tables "${v6[@]}"
+}
+
+healthy() {
+    local i
+    for i in $(seq 1 40); do
+        # 401 means: running, database open, nobody signed in.
+        [ "$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' -m 3 "http://127.0.0.1:$web_port/api/me" || true)" = 401 ] && return 0
+        sleep 1
+    done
+    return 1
+}
+
+start_services() {
+    say "Starting"
+    systemctl enable openttdadmin nginx >/dev/null 2>&1
+    systemctl restart openttdadmin
+    if ! healthy; then
+        journalctl -u openttdadmin -n 20 --no-pager || true
+        return 1
+    fi
+    systemctl is-active --quiet nginx && systemctl reload nginx || systemctl restart nginx
+}
+
+load_state() {
+    [ -f "$state" ] && [ -f "$config" ] || die "OpenTTDAdmin is not installed yet, run ./install without options"
+    # shellcheck disable=SC1090
+    . "$state"
+}
+
+db_value() { # db_value KEY, from the database section of the configuration
+    sed -n '/"database"/,$ s/^ *"'"$1"'" *: *"\(.*\)",\{0,1\} *$/\1/p' "$config" | head -n1
+}
+
+db_run() { # db_run PROGRAM ARGUMENTS, as the database user of OpenTTDAdmin
+    local program=$1 address where
+    shift
+    command -v "$program" >/dev/null || program=${program/mariadb-dump/mysqldump}
+    command -v "$program" >/dev/null || program=${program/mariadb/mysql}
+    address=$(db_value address)
+    if [[ $address == /* ]]; then where=(--socket="$address"); else where=(--protocol=tcp --host="${address%:*}" --port="${address##*:}"); fi
+    MYSQL_PWD=$(db_value password) "$program" --no-defaults "${where[@]}" --user="$(db_value user)" "$@"
+}
+
+save_previous() {
+    say "Keeping the previous version for the case of a failure"
+    [ ! -d "$app" ] || rm -rf "$app.old"
+    rm -rf "$backup"
+    install -d -m 0755 "$data"
+    install -d -m 0700 "$backup"
+    ( umask 077; db_run mariadb-dump --single-transaction --no-tablespaces "$(db_value name)" > "$backup/database.sql" ) ||
+        die "the database could not be backed up, nothing was changed"
+    local file files=()
+    for file in "$unit" "$update_unit" "$rules" "$site" "$etc"/.generated-* "$openttd_dir/game/OpenTTDAdmin"; do
+        [ ! -e "$file" ] || files+=("$file")
+    done
+    tar -C / -cf "$backup/files.tar" "${files[@]#/}"
+}
+
+# Runs when the upgrade ends for any reason after the backup and before it has succeeded.
+restore_previous() {
+    trap - ERR EXIT
+    set +e
+    warn "the upgrade failed, returning to version $old"
+    systemctl stop openttdadmin
+    if [ -d "$app.old" ]; then rm -rf "$app"; mv "$app.old" "$app"; fi
+    rm -rf "$app.new"
+    tar -C / -xf "$backup/files.tar"
+    systemctl daemon-reload
+    local name restored=1
+    name=$(db_value name)
+    db_run mariadb -e "DROP DATABASE \`$name\`; CREATE DATABASE \`$name\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" &&
+        db_run mariadb "$name" < "$backup/database.sql" || restored=0
+    systemctl start openttdadmin
+    if [ "$restored" = 1 ] && healthy; then
+        rm -rf "$backup"
+        warn "version $old is running again"
+    else
+        warn "version $old could not be restored completely, the backup is in $backup"
+    fi
+    systemctl is-active --quiet nginx && nginx -t 2>/dev/null && systemctl reload nginx
+    exit 1
+}
+
+do_upgrade() {
+    check_system
+    load_state
+    old=unknown
+    [ ! -f "$app/VERSION" ] || old=$(<"$app/VERSION")
+    say "Upgrading OpenTTDAdmin $old to $version"
+    check_openttd
+    command -v xz >/dev/null || dnf -y install xz
+    setup_certificate
+    save_previous
+    trap restore_previous EXIT
+    trap 'die "the upgrade stopped at line $LINENO ($BASH_COMMAND)"' ERR
+    copy_program
+    copy_game_script
+    setup_system_files
+    start_services || die "the new version did not start, see the messages above"
+    trap - EXIT
+    rm -rf "$app.old" "$backup"
+    say "OpenTTDAdmin $version is running at https://$host/"
+}
+
+do_install() {
+    check_system
+    [ -t 0 ] || die "the installation asks questions and needs a terminal"
+    say "OpenTTDAdmin $version"
+    local again=0 default_host
+    if [ -f "$state" ]; then
+        info "OpenTTDAdmin is already installed. Use ./install --upgrade to upgrade it."
+        confirm "Set it up again? The database and the certificate are kept" n || exit 0
+        again=1
+    fi
+    default_host=$(hostname -f 2>/dev/null || hostname); default_host=${default_host,,}
+    [ "$again" = 0 ] || { load_state; default_host=$host; }
+
+    ask host "Web address (host name)" "$default_host" '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' "Use lower-case letters, digits, dots and dashes."
+    ask openttd_dir "OpenTTD directory" "${openttd_dir:-/opt/OpenTTD}" '^/[A-Za-z0-9._/-]+$' "Enter an absolute path without spaces."
+    openttd_dir=${openttd_dir%/}
+    ask service "OpenTTD systemd service" "${service:-openttd.service}" '^[A-Za-z0-9_.@-]+$' "Enter the name of the service."
+    [[ $service == *.service ]] || service+=.service
+    check_openttd
+    web_port=${web_port:-8090}
+    while [ "$again" = 0 ] && [ -n "$(ss -Hltn "sport = :$web_port")" ]; do web_port=$((web_port + 1)); done
+
+    admin_name=''
+    if [ "$again" = 0 ] || confirm "Create another administrator or reset a password?" n; then
+        ask admin_name "Administrator name" admin '^[A-Za-z0-9._-]{2,32}$' "Use 2 to 32 letters, digits, dots, dashes or underscores."
+        ask_password
+    fi
+
+    open_firewall=0 networks=''
+    if confirm "Open ports 80 and 443 in the firewall?" y; then
+        open_firewall=1
+        ask networks "Only for these networks (separate with spaces, empty = everyone)" "" '^([0-9a-fA-F.:]+(/[0-9]+)?( +|$))*$' "Example: 192.168.0.0/16 2001:db8::/32"
+    fi
+
+    say "Summary"
+    info "Address:   https://$host/ (self-signed certificate)"
+    info "OpenTTD:   $openttd_dir, $service, user $user"
+    info "Firewall:  $([ "$open_firewall" = 1 ] && echo "ports 80 and 443 for ${networks:-everyone}" || echo "not changed")"
+    confirm "Install now?" y || exit 0
+
+    install_packages
+    ensure_admin_password
+    setup_database
+    write_config
+    setup_certificate
+    copy_program
+    copy_game_script
+    setup_system_files
+    if [ -n "$admin_name" ]; then
+        say "Creating the administrator $admin_name"
+        printf '%s\n' "$admin_password" | "$app/bin/openttdadmin" --config "$config" set-password "$admin_name"
+    fi
+    setup_firewall
+    start_services || die "OpenTTDAdmin did not start, see the messages above"
+    rm -rf "$app.old"
+    say "Done. Open https://$host/"
+    info "The browser warns about the self-signed certificate. Replace it any time:"
+    info "$etc/tls/server.crt and $etc/tls/server.key, then: systemctl reload nginx"
+}
+
+case "${1:-}" in
+    '') do_install ;;
+    --upgrade) do_upgrade ;;
+    --help | -h) usage ;;
+    --version) echo "$version" ;;
+    *) usage >&2; exit 2 ;;
+esac
