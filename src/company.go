@@ -20,6 +20,8 @@ import (
 
 // Access of players to companies. OpenTTD identifies players by a public key.
 
+var errNoCompany = errors.New("the company does not exist")
+
 var keyListHead = regexp.MustCompile(`^The authorized keys for company:(\d+) are:$`)
 
 // companyKeys returns the keys that may join each company.
@@ -70,6 +72,9 @@ func (s *server) rememberPlayer(ctx context.Context, c Client) {
 	s.game.setKey(c.ID, key)
 	if _, err := s.db.db.Exec(`INSERT INTO players (pubkey,name,seen) VALUES (?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),seen=VALUES(seen)`, key, c.Name, time.Now().UTC()); err != nil {
 		log.Printf("players: %v", err)
+	}
+	if err := s.syncOpen(ctx); err != nil {
+		log.Printf("open companies: %v", err)
 	}
 }
 
@@ -153,6 +158,16 @@ func (s *server) postAccess(w http.ResponseWriter, r *http.Request, a *Admin) {
 		fail(w, http.StatusBadRequest, "bad_key")
 		return
 	}
+	for _, c := range in.Remove {
+		if open, err := s.isOpen(c); err != nil {
+			oops(w, err)
+			return
+		} else if open {
+			// The player would get the access back at once.
+			fail(w, http.StatusConflict, "company_open")
+			return
+		}
+	}
 	for allow, list := range map[bool][]int{true: in.Add, false: in.Remove} {
 		for _, c := range list {
 			if c < 1 || c > 15 {
@@ -162,6 +177,9 @@ func (s *server) postAccess(w http.ResponseWriter, r *http.Request, a *Admin) {
 			if err := s.changeKey(r.Context(), c, in.Key, allow); err != nil {
 				oops(w, err)
 				return
+			}
+			if allow {
+				s.keepAccess(c, in.Key)
 			}
 		}
 	}
@@ -213,7 +231,7 @@ func (s *server) companyPassword(id int) (*companyPassword, error) {
 func (s *server) setCompanyPassword(id int, password, author string) error {
 	era, ok := s.companyEra(id)
 	if !ok {
-		return errors.New("the company does not exist")
+		return errNoCompany
 	}
 	if password == "" {
 		_, err := s.db.db.Exec(`DELETE FROM company_passwords WHERE company=? AND era=?`, id, era)
@@ -225,6 +243,7 @@ func (s *server) setCompanyPassword(id int, password, author string) error {
 
 func (s *server) forgetCompany(id int, era string) {
 	s.db.db.Exec(`DELETE FROM company_passwords WHERE company=? AND era=?`, id, era)
+	s.forgetOpen(id, era)
 }
 
 func (s *server) postCompanyPassword(w http.ResponseWriter, r *http.Request, a *Admin) {
@@ -324,6 +343,7 @@ func (s *server) runChatCommand(ctx context.Context, m ChatMessage, cmd string, 
 		if _, err := s.game.rcon(ctx, fmt.Sprintf("authorized_key add company:%d client:%d", id, who.ID)); err != nil {
 			return []string{"This does not work right now."}
 		}
+		s.keepAccess(id, who.Key)
 		if who.Company != id {
 			s.game.rcon(ctx, fmt.Sprintf("move %d %d", who.ID, id))
 		}
@@ -418,7 +438,12 @@ func (s *server) getCompany(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		oops(w, err)
 		return
 	}
-	out := map[string]any{"id": id, "keys": keys, "password": pw}
+	open, err := s.isOpen(id)
+	if err != nil {
+		oops(w, err)
+		return
+	}
+	out := map[string]any{"id": id, "keys": keys, "password": pw, "open": open}
 	if rows, err := s.script(r.Context(), id, "detail", nil); err == nil && len(rows) == 1 {
 		out["detail"] = rows[0]
 	}

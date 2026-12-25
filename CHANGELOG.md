@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (2026-12-25)
+
+* Companies can be opened to everyone and locked again with a switch in "Password and access". Locking
+  takes back only the access that players got because the company was open
+* Messages in the corner no longer catch clicks meant for the controls under them
+* The documentation explains all ways to let players into a company
+
 ## 1.2.0 (2026-12-25)
 
 Updates

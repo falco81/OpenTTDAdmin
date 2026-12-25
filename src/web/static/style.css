@@ -151,7 +151,7 @@ dialog{border:1px solid var(--line);border-top:4px solid var(--amber);border-rad
 dialog::backdrop{background:rgb(10 25 20/.55)}
 dialog form{display:grid;gap:14px}
 dialog .row{justify-content:flex-end}
-#toasts{position:fixed;right:18px;bottom:18px;display:grid;gap:8px;z-index:9;max-width:min(420px,calc(100vw - 36px))}
+#toasts{position:fixed;right:18px;bottom:18px;display:grid;gap:8px;z-index:9;pointer-events:none;max-width:min(420px,calc(100vw - 36px))}
 .toast{background:var(--ink);color:var(--ground);padding:10px 16px;border-radius:4px;border-left:5px solid #5fd39c;overflow-wrap:anywhere}
 .toast.bad{border-left-color:#ff7a69}
 

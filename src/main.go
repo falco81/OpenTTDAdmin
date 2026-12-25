@@ -167,6 +167,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.maps.run(ctx)
 	go hub.stateLoop(ctx, s.game.snapshot)
 	go s.background(ctx)
+	go s.watchOpen(ctx)
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

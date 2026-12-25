@@ -86,6 +86,12 @@ async function removeCompanyPassword(c) {
   if (!await ask({title: t('password_remove_ask', c.name), help: t('password_remove_help'), ok: t('remove'), bad: true})) return;
   await api('company/password', {company: c.id, password: '', repeat: ''}); toast(t('password_removed')); await loadView();
 }
+async function openCompany(c, open) {
+  try {
+    if (!await ask({title: t(open ? 'open_ask' : 'lock_ask', c.name), help: t(open ? 'open_help' : 'lock_help'), ok: t(open ? 'open_do' : 'lock_do')})) return;
+    await api('company/open', {company: c.id, open}); toast(t(open ? 'open_done' : 'lock_done'));
+  } finally { await loadView().catch(() => {}); drawView(); }
+}
 async function removeAccess(c) {
   if (!await ask({title: t('remove_access_ask', c.name), help: t('remove_access_help'), ok: t('remove_access'), bad: true})) return;
   const r = await api('action', {action: 'disallow_all', company: c.id}); toast(t('access_removed', r.removed)); await loadView();
@@ -156,12 +162,14 @@ PAGES.companies = () => {
         h('div', {class: 'row'}, button(t('edit'), act(() => editCompany(c)), 'go', {'data-focus': 'cedit'}), button(t('change_money'), act(() => changeMoney(c)), '', {'data-focus': 'cmoney'}), button(t('play_as'), act(() => playAs(c.id)), '', {'data-focus': 'cplay'}), button(t('delete_company'), act(() => deleteCompany(c)), 'bad', {'data-focus': 'cdel'})))),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('company_access'))), !d ? h('div', {class: 'empty'}, t('working')) : [
         h('div', {class: 'pad stack', style: {gap: '10px'}},
+          h('label', {class: 'row', style: {flexWrap: 'nowrap'}}, h('span', {class: 'grow'}, h('b', {}, t('open_label')), h('div', {class: 'soft hint'}, t(d.open ? 'open_on' : 'open_off'))), h('span', {class: 'switch', style: {flex: 'none'}}, h('input', {type: 'checkbox', checked: d.open, 'data-focus': 'copen', onchange: (e) => act(() => openCompany(c, e.target.checked))()}), h('span')))),
+        h('div', {class: 'pad stack', style: {gap: '10px', borderTop: '1px solid var(--line)'}},
           h('div', {class: 'row'}, h('span', {class: 'soft'}, t('password')), d.password ? secretText('company-' + c.id, () => d.password.password) : h('span', {class: 'grow'}, t('password_none')), button(t(d.password ? 'change' : 'set'), act(() => companyPassword(c)), 'small', {'data-focus': 'cpw'}), d.password ? button(t('remove'), act(() => removeCompanyPassword(c)), 'small bad', {'data-focus': 'cpwd'}) : null),
           h('p', {class: 'soft hint'}, d.password ? t('password_how', c.id) : t('password_why'))),
         h('div', {class: 'sub'}, t('allowed_players')),
-        d.keys.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, d.keys.map((k) => { const drop = async () => { await api('access', {key: k.key, remove: [c.id]}); toast(t('access_one_removed')); await loadView(); }; return h('tr', {oncontextmenu: contextMenu(() => [k.name || t('unknown_player'), [t('copy_key'), () => copyText(k.key)], [t('remove_one_access'), drop, 'bad']])},
+        d.keys.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, d.keys.map((k) => { const drop = async () => { await api('access', {key: k.key, remove: [c.id]}); toast(t('access_one_removed')); await loadView(); }; return h('tr', {oncontextmenu: contextMenu(() => [k.name || t('unknown_player'), [t('copy_key'), () => copyText(k.key)], [t('remove_one_access'), drop, 'bad', d.open]])},
           h('td', {}, h('b', {}, k.name || t('unknown_player')), ' ', k.online ? h('span', {class: 'tag'}, t('online')) : null, h('div', {class: 'soft hint', title: k.key}, k.key.slice(0, 16) + '…' + (k.seen ? ' ' + t('last_seen', when(k.seen)) : ''))),
-          h('td', {class: 'num'}, button(t('remove'), act(drop), 'small bad', {'data-focus': 'k' + k.key.slice(0, 12)}))); })))) : h('div', {class: 'empty'}, t('nobody_allowed')),
+          h('td', {class: 'num'}, d.open ? null : button(t('remove'), act(drop), 'small bad', {'data-focus': 'k' + k.key.slice(0, 12)}))); })))) : h('div', {class: 'empty'}, t('nobody_allowed')),
         h('div', {class: 'pad row'}, button(t('add_key'), act(async () => { const r = await ask({title: t('add_key_title', c.name), help: t('add_key_help'), ok: t('allow'), fields: h('label', {class: 'field'}, t('player_key'), h('input', {name: 'key', pattern: '[0-9A-Fa-f]{64}', required: true, autocomplete: 'off', spellcheck: 'false'}))}); if (r) { await api('access', {key: r.key, add: [c.id]}); toast(t('allowed')); await loadView(); } }), 'small', {'data-focus': 'addkey'}), d.keys.length ? button(t('remove_access'), act(() => removeAccess(c)), 'small bad', {'data-focus': 'noaccess'}) : null)])) : null)];
 };
 function companyDetails(c) {

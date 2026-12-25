@@ -33,6 +33,7 @@ type server struct {
 	meta  map[string]settingMeta
 
 	updates updates
+	open    openCompanies
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -107,6 +108,7 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/company", s.auth(s.getCompany))
 	m.HandleFunc("POST /api/company", s.auth(s.postCompany))
 	m.HandleFunc("POST /api/company/password", s.auth(s.postCompanyPassword))
+	m.HandleFunc("POST /api/company/open", s.auth(s.postCompanyOpen))
 	m.HandleFunc("POST /api/company/editing", s.auth(s.postEditing))
 	m.HandleFunc("GET /api/world", s.auth(s.getWorld))
 	m.HandleFunc("POST /api/world", s.auth(s.postWorld))
@@ -481,9 +483,13 @@ func (s *server) removeKeys(w http.ResponseWriter, r *http.Request, a *Admin, co
 	reply(w, map[string]any{"ok": true, "removed": n})
 }
 
+// dropKeys removes everyone from a company. An open company is locked with it.
 func (s *server) dropKeys(ctx context.Context, company int) (int, error) {
 	all, err := s.companyKeys(ctx)
 	if err != nil {
+		return 0, err
+	}
+	if err := s.lockCompany(ctx, company); err != nil && !errors.Is(err, errNoCompany) {
 		return 0, err
 	}
 	for _, k := range all[company] {

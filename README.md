@@ -100,14 +100,33 @@ save, and the game is loaded again. Players are disconnected for a moment. The s
 the game, also after restarts, and changes nothing on its own. A game that already uses another
 game script cannot be edited. Building and changing land costs the companies nothing.
 
-## Access by key
+Changes are carried out in the running game at once and all players see them. Nothing is loaded from
+a save, so nobody loses progress. The game goes back only when a save is loaded on the page Saved
+games.
+
+## Who may join a company
+
+Since OpenTTD 15 a company accepts only players whose key it has stored. All others see a padlock,
+even if the company has no password. There are four ways to let players in, all on the page Companies
+or Players:
+
+* **Access** of a connected player: tick the companies, access is then stored for this player
+* **Add by key** for a player who is not connected
+* **Password**, which players enter in the chat, see below
+* **Open to everyone**: every player gets access when connecting, and the padlock disappears.
+  Locking the company again takes back only the access that came from this. The web service must be
+  running for new players to get in.
+
+Whoever founds a company gets access to it from the game.
+
+### Access by key
 
 A player who is not connected can be given access to a company with the public key. It is in the file
 `secrets.cfg` on the computer of the player (Windows: `Documents\OpenTTD`), on the line
 `client_public_key`. The line `client_secret_key` must stay secret. For a connected player no key is
 needed, tick the companies on the page Players.
 
-## Company passwords
+### Company passwords
 
 OpenTTD 15 removed company passwords, access is granted to the key of a player instead. OpenTTDAdmin
 brings passwords back through the chat. A player presses Ctrl+Shift+Enter in the game, which writes to

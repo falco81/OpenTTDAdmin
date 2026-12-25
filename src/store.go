@@ -105,6 +105,19 @@ var migrations = [][]string{
 			name VARCHAR(64) PRIMARY KEY,
 			value TEXT NOT NULL)`,
 	},
+	{
+		`CREATE TABLE open_companies (
+			company TINYINT UNSIGNED NOT NULL,
+			era VARCHAR(32) NOT NULL,
+			author VARCHAR(255) NOT NULL,
+			updated DATETIME NOT NULL,
+			PRIMARY KEY (company, era))`,
+		`CREATE TABLE open_company_keys (
+			company TINYINT UNSIGNED NOT NULL,
+			era VARCHAR(32) NOT NULL,
+			pubkey CHAR(64) NOT NULL,
+			PRIMARY KEY (company, era, pubkey))`,
+	},
 }
 
 func openStore(ctx context.Context, c DBConfig) (*store, error) {
