@@ -244,21 +244,45 @@ function valueButtons(vars, area) {
 }
 const fallbackToast = (r) => (r.fallback ? toast(t('msg_sent_chat', t('e_' + r.fallback)), true) : toast(t('msg_sent')));
 
-function sendPage() {
-  const m = S.msg;
+/** The parts of a form for one message, on the page and in the window over the live game. */
+function composer(m, redraw, id) {
   const targets = () => [['all', t('everyone')], ...S.companies.map((c) => ['company:' + c.id, `${t('company')}: ${c.name}`]), ...(m.via === 'news' ? [] : S.clients.map((c) => ['player:' + c.id, `${t('player')}: ${c.name}`]))];
   if (!targets().some(([v]) => v === m.to)) m.to = 'all';
   const show = h('div', {class: 'preview'}), look = () => { const x = templateById(m.template); show.replaceChildren(paper(x ? x.lines : [[{t: '{text}', f: 'b'}]], sampleVars({text: m.text || t('msg_sample')}), m.via)); };
-  const text = h('textarea', {rows: '4', maxlength: '600', id: 'msg-text', 'aria-label': t('message'), placeholder: t('msg_text_hint'), oninput: (e) => { m.text = e.target.value; look(); }}, m.text);
+  const text = h('textarea', {rows: '4', maxlength: '600', id, 'aria-label': t('message'), placeholder: t('msg_text_hint'), oninput: (e) => { m.text = e.target.value; look(); }}, m.text);
   look();
-  return h('div', {class: 'split msg-split'}, h('section', {class: 'sheet'}, h('form', {class: 'pad stack', style: {gap: '16px'}, onsubmit: act(async () => {
-    const [to, id] = m.to.split(':');
-    fallbackToast(await msgDo({action: 'send', via: m.via, to, client: to === 'player' ? +id : 0, company: to === 'company' ? +id : 0, use: m.template, text: m.text}));
-    m.text = ''; await loadMessages(); drawView();
-  })},
-    h('div', {class: 'fields3'}, h('div', {class: 'field'}, h('b', {}, t('msg_via')), segment(m.via, MSG_VIAS.map((v) => [v, t('via_' + v)]), (v) => { m.via = v; drawView(); }), h('span', {class: 'soft hint'}, t('via_help_' + m.via))),
-      h('label', {class: 'field'}, h('b', {}, t('to')), h('select', {'data-focus': 'msgto', onchange: (e) => { m.to = e.target.value; }}, targets().map(([v, l]) => h('option', {value: v, selected: v === m.to}, l))))),
-    h('div', {class: 'field'}, h('b', {}, t('message')), text, valueButtons(S.messages.vars, () => text)),
+  const how = h('div', {class: 'fields3'}, h('div', {class: 'field'}, h('b', {}, t('msg_via')), segment(m.via, MSG_VIAS.map((v) => [v, t('via_' + v)]), (v) => { m.via = v; redraw(); }), h('span', {class: 'soft hint'}, t('via_help_' + m.via))),
+    h('label', {class: 'field'}, h('b', {}, t('to')), h('select', {'data-focus': 'msgto', onchange: (e) => { m.to = e.target.value; }}, targets().map(([v, l]) => h('option', {value: v, selected: v === m.to}, l)))));
+  return {how, show, look, text: h('div', {class: 'field'}, h('b', {}, t('message')), text, valueButtons(S.messages.vars, () => text))};
+}
+async function sendMessage(m) {
+  const [to, id] = m.to.split(':');
+  fallbackToast(await msgDo({action: 'send', via: m.via, to, client: to === 'player' ? +id : 0, company: to === 'company' ? +id : 0, use: m.template, text: m.text}));
+  m.text = '';
+}
+/** Sends a message without leaving the live game. */
+async function liveMessage() {
+  await loadMessages();
+  const m = S.msg, box = h('div', {class: 'stack', style: {gap: '18px'}});
+  let wrong = '';
+  const draw = () => {
+    const c = composer(m, draw, 'live-text');
+    box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null, c.text, c.how,
+      m.via === 'chat' ? null : h('label', {class: 'field'}, h('b', {}, t('template')), h('select', {onchange: (e) => { m.template = e.target.value; c.look(); }}, S.messages.templates.map((x) => h('option', {value: x.id, selected: x.id === m.template}, templateName(x))))),
+      h('div', {class: 'field'}, h('b', {}, t('preview')), c.show)].filter(Boolean));
+  };
+  for (;;) {
+    draw();
+    if (!await ask({title: t('live_message'), ok: t('send'), wide: true, first: 'textarea', fields: box})) break;
+    try { await sendMessage(m); break; } catch (e) { wrong = e.message; } // the dialog opens again with everything in it
+  }
+  const frame = $('stage') && $('stage').querySelector('iframe'); if (frame) frame.contentWindow.focus();
+}
+
+function sendPage() {
+  const m = S.msg, {how, show, look, text} = composer(m, drawView, 'msg-text');
+  return h('div', {class: 'split msg-split'}, h('section', {class: 'sheet'}, h('form', {class: 'pad stack', style: {gap: '16px'}, onsubmit: act(async () => { await sendMessage(m); await loadMessages(); drawView(); })},
+    how, text,
     m.via === 'chat' ? null : h('div', {class: 'field'}, h('b', {}, t('template')), templatePicker(m.template, m.via, (v) => { m.template = v; look(); }, 'msg-template')),
     h('div', {class: 'row'}, h('button', {class: 'btn go', disabled: !S.game.connected}, t('send'))))),
   h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('preview'))), h('div', {class: 'pad'}, show)));
@@ -296,7 +320,7 @@ async function tryRule(r) {
 }
 async function editRule(old) {
   const r = old ? structuredClone(old) : {id: '', event: 'interval', name: '', enabled: true};
-  const fresh = (key) => { const e = eventOf(key), like = S.messages.rules.find((x) => x.event === key) || {}; Object.assign(r, {event: key, via: e.fixed || like.via || 'chat', to: like.to || e.to[0], template: like.template || S.messages.templates[0].id, number: e.number ? e.number[0] : 0, delay: e.delay, cooldown: 0, minPlayers: 0, minutes: 60, time: '20:00', days: [], date: '12-24', words: '!rules', texts: [t('evt_' + key)]}); };
+  const fresh = (key) => { const e = eventOf(key), like = S.messages.rules.find((x) => x.event === key) || {}; Object.assign(r, {event: key, via: like.via || 'chat', to: like.to || e.to[0], template: like.template || S.messages.templates[0].id, number: e.number ? e.number[0] : 0, delay: e.delay, cooldown: 0, minPlayers: 0, minutes: 60, time: '20:00', days: [], date: '12-24', words: '!rules', texts: [t('evt_' + key)]}); };
   if (!old) fresh(r.event);
   if (!r.texts.length) r.texts = [t('evt_' + r.event)];
   r.days = r.days || [];
@@ -330,7 +354,7 @@ async function editRule(old) {
       h('div', {class: 'field'}, h('b', {}, t('message')), areas.map((a, i) => h('div', {class: 'text-row'}, a, r.texts.length > 1 ? h('button', {type: 'button', class: 'icon', title: t('remove'), 'aria-label': t('remove'), onclick: () => { r.texts.splice(i, 1); shown = 0; draw(); }}, icon('trash')) : null)),
         valueButtons([...(e.vars || []), ...S.messages.vars], () => last), h('div', {}, button(t('rule_text_add'), () => { r.texts.push(''); shown = r.texts.length - 1; draw(); last.focus(); }, 'small')), r.texts.length > 1 ? h('span', {class: 'soft hint'}, t('rule_text_turns')) : null),
       h('div', {class: 'fields3'}, field(t('to'), pick(r.to, e.to.map((x) => [x, t('to_' + x)]), (v) => { r.to = v; })),
-        field(t('msg_via'), pick(r.via, (e.fixed ? [e.fixed] : r.to === 'player' ? ['window', 'chat'] : MSG_VIAS).map((v) => [v, t('via_' + v)]), (v) => { r.via = v; }), t(e.fixed ? 'rule_fixed' : 'via_help_' + r.via)),
+        field(t('msg_via'), pick(r.via, (r.to === 'player' ? ['window', 'chat'] : MSG_VIAS).map((v) => [v, t('via_' + v)]), (v) => { r.via = v; }), t('via_help_' + r.via)),
         r.via === 'chat' ? null : field(t('template'), pick(r.template, S.messages.templates.map((x) => [x.id, templateName(x)]), (v) => { r.template = v; }))),
       h('div', {class: 'field'}, h('b', {}, t('preview')), show),
       h('div', {class: 'row', style: {justifyContent: 'space-between'}}, h('label', {class: 'row'}, h('input', {type: 'checkbox', checked: r.enabled, onchange: (ev) => { r.enabled = ev.target.checked; }}), t('rule_on')), button(t('rule_try'), act(() => tryRule(r)), 'small'))

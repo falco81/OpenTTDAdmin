@@ -480,6 +480,9 @@ func (s *server) postAction(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	s.log(a, in.Action, "%s", cmd)
+	if in.Action == "pause" {
+		s.messages.beforePause(r.Context())
+	}
 	out, err := s.game.rcon(r.Context(), cmd)
 	if err != nil {
 		if in.Action == "newgame" {
@@ -494,7 +497,7 @@ func (s *server) postAction(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	if in.Action == "pause" || in.Action == "unpause" {
-		s.game.setPaused(in.Action == "pause")
+		s.game.setPaused(in.Action == "pause", true)
 	}
 	reply(w, map[string]any{"ok": true, "lines": out})
 }

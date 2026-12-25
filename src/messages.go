@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -80,7 +81,6 @@ type msgEvent struct {
 	To     []string `json:"to"`
 	Vars   []string `json:"vars,omitempty"`
 	Number []int64  `json:"number,omitempty"` // default, minimum, maximum
-	Fixed  string   `json:"fixed,omitempty"`  // the only possible way
 	Delay  int      `json:"delay"`
 }
 
@@ -109,7 +109,7 @@ var (
 		{Key: "calendar", Group: "times", To: toAll},
 		{Key: "server_stop", Group: "server", To: toAll, Delay: 15},
 		{Key: "server_slow", Group: "server", To: toAll, Vars: []string{"value"}, Number: []int64{70, 5, 99}},
-		{Key: "paused", Group: "server", To: toAll, Fixed: "chat"},
+		{Key: "paused", Group: "server", To: toAll},
 		{Key: "unpaused", Group: "server", To: toAll},
 	}
 	generalVars = []string{"server", "date", "year", "time", "players", "companies"}
@@ -286,9 +286,6 @@ func (r *msgRule) check() (err error) {
 	if r.Enabled && len(r.Texts) == 0 {
 		return codeError("msg_empty")
 	}
-	if e.Fixed != "" {
-		r.Via = e.Fixed
-	}
 	if utf8.RuneCountInString(r.Name) > 60 || !slices.Contains([]string{"news", "window", "chat"}, r.Via) || !slices.Contains(e.To, r.To) || r.Via == "news" && r.To == "player" {
 		return codeError("bad_value")
 	}
@@ -423,7 +420,8 @@ type messages struct {
 	sent      map[string]time.Time // when a rule was last used
 	firsts    map[uint32]bool      // connected players who are here for the first time
 
-	sending sync.Mutex
+	sending   sync.Mutex
+	pauseSaid atomic.Bool // the messages about the coming pause are out already
 }
 
 func (m *messages) load() error {
@@ -621,17 +619,7 @@ type happened struct {
 func (m *messages) fire(ctx context.Context, h happened) {
 	snap := m.srv.game.snapshot()
 	m.mu.Lock()
-	var todo []*msgRule
-	for _, r := range m.rules {
-		if !r.Enabled || r.Event != h.event || h.match != nil && !h.match(r) {
-			continue
-		}
-		if len(people(snap)) < r.MinPlayers || r.Cooldown > 0 && time.Since(m.sent[r.ID]) < time.Duration(r.Cooldown)*time.Minute {
-			continue
-		}
-		m.sent[r.ID] = time.Now()
-		todo = append(todo, r)
-	}
+	todo := m.due(snap, h)
 	m.mu.Unlock()
 	for _, r := range todo {
 		go func() {
@@ -647,6 +635,21 @@ func (m *messages) fire(ctx context.Context, h happened) {
 			m.send(ctx, r, h, "")
 		}()
 	}
+}
+
+// due returns the messages to be sent for an event and counts them as sent. The caller holds the lock.
+func (m *messages) due(snap Snapshot, h happened) (todo []*msgRule) {
+	for _, r := range m.rules {
+		if !r.Enabled || r.Event != h.event || h.match != nil && !h.match(r) {
+			continue
+		}
+		if len(people(snap)) < r.MinPlayers || r.Cooldown > 0 && time.Since(m.sent[r.ID]) < time.Duration(r.Cooldown)*time.Minute {
+			continue
+		}
+		m.sent[r.ID] = time.Now()
+		todo = append(todo, r)
+	}
+	return todo
 }
 
 // send sends a rule. admin is set for a trial.
@@ -677,6 +680,34 @@ func (m *messages) send(ctx context.Context, r *msgRule, h happened, admin strin
 	}
 	m.record(e)
 	return e.Fallback, err
+}
+
+// beforePause sends the messages about a pause from the web before the game stops, because a paused
+// game shows neither newspapers nor windows.
+func (m *messages) beforePause(ctx context.Context) {
+	snap := m.srv.game.snapshot()
+	if !snap.Game.Connected || snap.Game.Paused {
+		return
+	}
+	m.mu.Lock()
+	todo := m.due(snap, happened{event: "paused"})
+	m.mu.Unlock()
+	m.pauseSaid.Store(true)
+	shown := false
+	for _, r := range todo {
+		if r.Delay > 0 { // that one comes during the pause
+			go func() {
+				time.Sleep(time.Duration(r.Delay) * time.Second)
+				m.send(context.WithoutCancel(ctx), r, happened{event: "paused"}, "")
+			}()
+			continue
+		}
+		fallback, err := m.send(ctx, r, happened{event: "paused"}, "")
+		shown = shown || err == nil && fallback == "" && r.Via != "chat"
+	}
+	if shown {
+		time.Sleep(1500 * time.Millisecond) // until every player has it on the screen
+	}
 }
 
 // beforeStop tells players that the server ends and gives them time to read it.
@@ -727,8 +758,6 @@ type watcher struct {
 	leader    int
 	year      int
 	paused    bool // as announced
-	pausedAt  time.Time
-	pauseSeen bool
 	slowSince time.Time
 	slowSaid  map[string]bool
 	towns     map[int]int64
@@ -759,7 +788,7 @@ func (w *watcher) baseline(s Snapshot, now time.Time) {
 	w.since = now
 	w.ready, w.loads, w.seed, w.most, w.leader, w.year = true, s.Game.Loads, s.Game.Seed, 0, 0, 0
 	w.here, w.firms, w.towns = map[uint32]Client{}, map[int]*seenCompany{}, nil
-	w.paused, w.pauseSeen, w.pausedAt = s.Game.Paused, s.Game.Paused, now
+	w.paused = s.Game.Manual
 	for _, c := range people(s) {
 		w.here[c.ID] = c
 	}
@@ -793,13 +822,12 @@ func (w *watcher) look(ctx context.Context, s Snapshot, now time.Time) {
 
 	w.years(gameYear(s.Game.Date), fire)
 
-	// The game also pauses for a moment when somebody connects.
-	if s.Game.Paused != w.pauseSeen {
-		w.pauseSeen, w.pausedAt = s.Game.Paused, now
-	}
-	if w.pauseSeen != w.paused && (now.Sub(w.pausedAt) > 6*time.Second || !w.pauseSeen) {
-		w.paused = w.pauseSeen
-		fire(happened{event: map[bool]string{true: "paused", false: "unpaused"}[w.paused]})
+	// The game also pauses by itself while somebody connects.
+	if s.Game.Manual != w.paused && s.Game.Manual == s.Game.Paused {
+		w.paused = s.Game.Manual
+		if said := w.m.pauseSaid.Swap(false); !w.paused || !said {
+			fire(happened{event: map[bool]string{true: "paused", false: "unpaused"}[w.paused]})
+		}
 	}
 	w.times(now, fire)
 	if v, ok := w.m.srv.status.speed(); ok && !s.Game.Paused {

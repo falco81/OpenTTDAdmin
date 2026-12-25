@@ -201,7 +201,8 @@ which take turns), a template, a way and conditions: number of players, delay, h
 * Server: stopping or restarting from the web interface, slow game, paused, going on
 
 Newspapers and windows need editing to be on. A game loaded before version 1.8.0 has to be saved and loaded once, the
-page offers it. Until then, and in a paused game, messages go to the chat.
+page offers it. Until then, and in a paused game, messages go to the chat. The message about a pause is sent
+just before the button Pause game stops the game, so it can have a style too.
 
 ## Status
 

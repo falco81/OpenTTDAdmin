@@ -5,16 +5,17 @@
  	ScreenSizeChanged();
  
 +	/* The tile server of OpenTTDAdmin draws into its own buffers. */
-+	if (getenv("OPENTTD_TILE_SOCKET") != nullptr) return std::nullopt;
++	if (getenv("OPENTTD_TILE_SOCKET") != nullptr || getenv("OPENTTD_MOD_JOB") != nullptr) return std::nullopt;
 +
  	/* Do not render, nor blit */
  	Debug(Facility::Misc, Severity::Error, "Forcing blitter 'null'...");
  	BlitterFactory::SelectBlitter("null");
-@@ -46,8 +49,15 @@
+@@ -46,8 +49,17 @@
  
  void VideoDriver_Null::MakeDirty(int, int, int, int) {}
  
 +void RunTileServer(const char *path, int workers);
++void RunModTool(const std::string &job);
 +
  void VideoDriver_Null::MainLoop()
  {
@@ -22,17 +23,19 @@
 +		const char *workers = getenv("OPENTTD_TILE_WORKERS");
 +		RunTileServer(path, workers != nullptr && workers[0] > '0' ? workers[0] - '0' : 2);
 +	}
++	if (const char *job = getenv("OPENTTD_MOD_JOB"); job != nullptr) RunModTool(job);
 +
  	uint i;
  
  	for (i = 0; i < this->ticks; i++) {
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -587,6 +587,7 @@
+@@ -587,6 +587,8 @@
      vehiclelist.h
      vehiclelist_cmd.h
      vehiclelist_func.h
 +    tileserver.cpp
++    modtool.cpp
      viewport.cpp
      viewport_cmd.h
      viewport_func.h

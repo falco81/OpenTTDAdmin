@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.2 (2026-12-25)
+
+* The message Game paused is sent just before a pause made on the web, so it can be a newspaper or a window too.
+  A pause made in another way is announced in the chat at once, and pauses while players connect are left out
+* Live game: a button for sending a message in a window over the game
+* Fixed missing gaps between fields in forms
+
 ## 1.8.1 (2026-12-25)
 
 * Page Status: Export data downloads one file with all measurements, settings, processes and logs for looking for

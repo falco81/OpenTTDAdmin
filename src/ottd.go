@@ -103,6 +103,7 @@ type GameInfo struct {
 	Climate   int    `json:"climate"`
 	Date      string `json:"date"`
 	Paused    bool   `json:"paused"`
+	Manual    bool   `json:"-"`      // paused by somebody, not only while a player connects
 	Script    bool   `json:"script"` // the game script for company changes answers
 	Styled    bool   `json:"styled"` // and it can show messages with styles
 	Loads     int    `json:"loads"`  // grows with every loaded or new game
@@ -531,9 +532,9 @@ func (g *Game) handle(t int, r *reader) {
 		if i := strings.Index(line, "Game "); i >= 0 && strings.HasPrefix(line, "***") {
 			switch text := line[i+5:]; {
 			case strings.HasPrefix(text, "paused ("), strings.HasPrefix(text, "still paused ("):
-				g.setPaused(true)
+				g.setPaused(true, strings.Contains(text, "manual"))
 			case strings.HasPrefix(text, "unpaused"):
-				g.setPaused(false)
+				g.setPaused(false, false)
 			}
 		}
 		g.hub.broadcast("console", map[string]string{"origin": origin, "text": chatPassword.ReplaceAllString(line, "${1} …")})
@@ -686,10 +687,10 @@ func (g *Game) say(from, target string, id int, text string) error {
 	return errors.New("unknown chat target")
 }
 
-func (g *Game) setPaused(on bool) {
+func (g *Game) setPaused(on, manual bool) {
 	g.mu.Lock()
 	changed := g.info.Paused != on
-	g.info.Paused = on
+	g.info.Paused, g.info.Manual = on, on && manual
 	g.mu.Unlock()
 	if changed {
 		g.publish()

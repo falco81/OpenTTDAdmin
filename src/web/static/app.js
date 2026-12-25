@@ -99,7 +99,7 @@ function act(fn, done) {
     try { await fn(ev); if (done) toast(typeof done === 'function' ? done() : t(done)); } catch (e) { report(e); } finally { if (b) b.disabled = false; }
   };
 }
-function ask({title, help, ok, bad, fields, check, wide}) {
+function ask({title, help, ok, bad, fields, check, wide, first: focus}) {
   return new Promise((resolve) => {
     // A question may be asked over another dialog.
     const own = $('dialog').open, d = own ? h('dialog') : $('dialog'), id = own ? 'dialog-title-2' : 'dialog-title';
@@ -117,7 +117,7 @@ function ask({title, help, ok, bad, fields, check, wide}) {
     d.setAttribute('aria-labelledby', id);
     d.onclose = () => { d.onclose = null; d.replaceChildren(); if (own) d.remove(); resolve(result); };
     d.showModal();
-    const first = form.querySelector('input:not([type=checkbox]):not([type=radio]),select,textarea'); if (first) first.focus();
+    const first = form.querySelector(focus || 'input:not([type=checkbox]):not([type=radio]),select,textarea'); if (first) first.focus();
   });
 }
 
@@ -480,7 +480,7 @@ const playBox = () => h('label', {class: 'row nowrap'}, t('play_for'), h('select
 function drawLiveBar() {
   const bar = $('live-bar'); if (!bar || bar.contains(document.activeElement)) return;
   const me = myClient();
-  bar.replaceChildren(h('h2', {}, t('live')), h('span', {class: 'soft grow'}, t('live_hint')), me ? playBox() : '', button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), () => $('stage').requestFullscreen().catch(() => {}), 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
+  bar.replaceChildren(h('h2', {}, t('live')), h('span', {class: 'soft grow'}, t('live_hint')), me ? playBox() : '', button(t('live_message'), act(liveMessage), 'small'), button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), () => $('stage').requestFullscreen().catch(() => {}), 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
   if (me) $('play-as').value = String(me.company);
 }
 function drawLive() {
