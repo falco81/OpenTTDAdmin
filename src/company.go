@@ -83,6 +83,8 @@ type accessKey struct {
 	Name   string     `json:"name"`
 	Seen   *time.Time `json:"seen"`
 	Online bool       `json:"online"`
+	// Temporary access exists only because the company is open to everyone.
+	Temporary bool `json:"temporary"`
 }
 
 func (s *server) describeKeys(keys []string) ([]accessKey, error) {
@@ -124,13 +126,23 @@ func (s *server) getAccess(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		oops(w, err)
 		return
 	}
-	in := []int{}
+	in, temporary := []int{}, []int{}
 	for c, keys := range all {
-		if slices.Contains(keys, key) {
+		if !slices.Contains(keys, key) {
+			continue
+		}
+		short, err := s.temporaryKeys(c)
+		if err != nil {
+			oops(w, err)
+			return
+		}
+		if short[key] {
+			temporary = append(temporary, c)
+		} else {
 			in = append(in, c)
 		}
 	}
-	reply(w, map[string]any{"key": key, "companies": in})
+	reply(w, map[string]any{"key": key, "companies": in, "temporary": temporary})
 }
 
 func (s *server) changeKey(ctx context.Context, company int, key string, allow bool) error {
@@ -158,29 +170,28 @@ func (s *server) postAccess(w http.ResponseWriter, r *http.Request, a *Admin) {
 		fail(w, http.StatusBadRequest, "bad_key")
 		return
 	}
-	for _, c := range in.Remove {
-		if open, err := s.isOpen(c); err != nil {
-			oops(w, err)
-			return
-		} else if open {
-			// The player would get the access back at once.
-			fail(w, http.StatusConflict, "company_open")
+	for _, c := range slices.Concat(in.Add, in.Remove) {
+		if c < 1 || c > 15 {
+			fail(w, http.StatusBadRequest, "bad_request")
 			return
 		}
 	}
-	for allow, list := range map[bool][]int{true: in.Add, false: in.Remove} {
-		for _, c := range list {
-			if c < 1 || c > 15 {
-				fail(w, http.StatusBadRequest, "bad_request")
-				return
-			}
-			if err := s.changeKey(r.Context(), c, in.Key, allow); err != nil {
-				oops(w, err)
-				return
-			}
-			if allow {
-				s.keepAccess(c, in.Key)
-			}
+	for _, c := range in.Add {
+		if err := s.changeKey(r.Context(), c, in.Key, true); err != nil {
+			oops(w, err)
+			return
+		}
+		s.keepAccess(c, in.Key)
+	}
+	temporary := []int{}
+	for _, c := range in.Remove {
+		short, err := s.removeAccess(r.Context(), c, in.Key)
+		if err != nil {
+			oops(w, err)
+			return
+		}
+		if short {
+			temporary = append(temporary, c)
 		}
 	}
 	name := in.Key[:12] + "…"
@@ -190,7 +201,7 @@ func (s *server) postAccess(w http.ResponseWriter, r *http.Request, a *Admin) {
 	s.log(a, "access", "%s: + %v, − %v", name, in.Add, in.Remove)
 	// Changes run as game commands, give them a moment to show up in the lists.
 	time.Sleep(300 * time.Millisecond)
-	reply(w, map[string]bool{"ok": true})
+	reply(w, map[string]any{"ok": true, "temporary": temporary})
 }
 
 // Company passwords. OpenTTD 15 removed its own, so they are kept here and players
@@ -432,6 +443,14 @@ func (s *server) getCompany(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	if err != nil {
 		oops(w, err)
 		return
+	}
+	short, err := s.temporaryKeys(id)
+	if err != nil {
+		oops(w, err)
+		return
+	}
+	for i := range keys {
+		keys[i].Temporary = short[keys[i].Key]
 	}
 	pw, err := s.companyPassword(id)
 	if err != nil {

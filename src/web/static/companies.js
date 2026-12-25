@@ -3,7 +3,7 @@
 
 const COLOUR_NAMES = [['Dark blue', 'Tmavě modrá'], ['Pale green', 'Světle zelená'], ['Pink', 'Růžová'], ['Yellow', 'Žlutá'], ['Red', 'Červená'], ['Light blue', 'Světle modrá'], ['Green', 'Zelená'], ['Dark green', 'Tmavě zelená'], ['Blue', 'Modrá'], ['Cream', 'Krémová'], ['Mauve', 'Fialková'], ['Purple', 'Fialová'], ['Orange', 'Oranžová'], ['Brown', 'Hnědá'], ['Grey', 'Šedá'], ['White', 'Bílá']];
 const VEHICLE_KINDS = ['trains', 'road_vehicles', 'ships', 'aircraft'];
-const VEHICLE_STATES = ['v_running', 'v_stopped', 'v_in_depot', 'v_at_station', 'v_broken', 'v_crashed'];
+const VEHICLE_STATES = ['v_running', 'v_stopped', 'v_insidedepot', 'v_at_station', 'v_broken', 'v_crashed'];
 
 /** Explains how to turn editing on, or nothing when it already works. */
 function editingNote() {
@@ -140,13 +140,20 @@ function vehicleTable() {
 
 /* ---- page ---- */
 const COLS = [['name', 'company', (c) => c.name], ['money', 'money', (c) => c.money], ['value', 'value', (c) => c.value], ['income', 'income', (c) => c.income], ['vehicles', 'vehicles', (c) => total(c.vehicles)]];
+/** Marks a company that is open to everyone and the players who are in it now. */
+function companyTags(c) {
+  const inside = S.clients.filter((x) => x.company === c.id).map((x) => x.name);
+  if (!c.open && !inside.length) return null;
+  return h('span', {class: 'name-tags'}, c.open ? h('span', {class: 'tag temporary', title: t('open_on')}, t('tag_open')) : null,
+    inside.length ? h('span', {class: 'tag members', title: t('players_online') + ': ' + inside.join(', ')}, inside.length === 1 ? inside[0] : t('tag_members', inside.length)) : null);
+}
 function companyTable() {
   if (!S.companies.length) return h('div', {class: 'empty'}, t('no_companies'));
   const [key, dir] = S.sort, get = COLS.find((c) => c[0] === key)[2], here = S.view === 'companies';
   const list = [...S.companies].sort((a, b) => { const x = get(a), y = get(b); return (typeof x === 'string' ? x.localeCompare(y, locale()) : x - y) * dir; });
   return h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, COLS.map(([k, label]) => h('th', {class: k === 'name' ? null : 'num', 'aria-sort': k === key ? (dir > 0 ? 'ascending' : 'descending') : null}, h('button', {type: 'button', 'data-on': k === key ? '1' : null, 'data-focus': 'sort-' + k, onclick: () => { S.sort = [k, k === key ? -dir : k === 'name' ? 1 : -1]; drawView(); }}, t(label)))), h('th', {}, h('span', {class: 'sr'}, t('action'))))),
     h('tbody', {}, list.map((c) => h('tr', {'data-pick': '1', class: here && S.pick === c.id ? 'on' : null, onclick: () => pickCompany(c.id), oncontextmenu: contextMenu(() => companyItems(c))},
-      h('td', {}, h('div', {class: 'co'}, livery(c), h('button', {type: 'button', class: 'plain', 'data-focus': 'co-' + c.id, 'aria-pressed': String(here && S.pick === c.id)}, c.name))),
+      h('td', {}, h('div', {class: 'co'}, livery(c), h('button', {type: 'button', class: 'plain', 'data-focus': 'co-' + c.id, 'aria-pressed': String(here && S.pick === c.id)}, c.name), companyTags(c))),
       h('td', {class: 'num'}, money(c.money)), h('td', {class: 'num'}, money(c.value)), h('td', {class: 'num'}, money(c.income)), h('td', {class: 'num'}, num(total(c.vehicles))), h('td', {class: 'num'}, more(() => companyItems(c), 'cm-' + c.id)))))));
 }
 PAGES.companies = () => {
@@ -167,11 +174,24 @@ PAGES.companies = () => {
           h('div', {class: 'row'}, h('span', {class: 'soft'}, t('password')), d.password ? secretText('company-' + c.id, () => d.password.password) : h('span', {class: 'grow'}, t('password_none')), button(t(d.password ? 'change' : 'set'), act(() => companyPassword(c)), 'small', {'data-focus': 'cpw'}), d.password ? button(t('remove'), act(() => removeCompanyPassword(c)), 'small bad', {'data-focus': 'cpwd'}) : null),
           h('p', {class: 'soft hint'}, d.password ? t('password_how', c.id) : t('password_why'))),
         h('div', {class: 'sub'}, t('allowed_players')),
-        d.keys.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, d.keys.map((k) => { const drop = async () => { await api('access', {key: k.key, remove: [c.id]}); toast(t('access_one_removed')); await loadView(); }; return h('tr', {oncontextmenu: contextMenu(() => [k.name || t('unknown_player'), [t('copy_key'), () => copyText(k.key)], [t('remove_one_access'), drop, 'bad', d.open]])},
-          h('td', {}, h('b', {}, k.name || t('unknown_player')), ' ', k.online ? h('span', {class: 'tag'}, t('online')) : null, h('div', {class: 'soft hint', title: k.key}, k.key.slice(0, 16) + '…' + (k.seen ? ' ' + t('last_seen', when(k.seen)) : ''))),
-          h('td', {class: 'num'}, d.open ? null : button(t('remove'), act(drop), 'small bad', {'data-focus': 'k' + k.key.slice(0, 12)}))); })))) : h('div', {class: 'empty'}, t('nobody_allowed')),
+        d.keys.length ? h('div', {class: 'keys'}, d.keys.map((k) => accessRow(c, d, k))) : h('div', {class: 'empty'}, t('nobody_allowed')),
         h('div', {class: 'pad row'}, button(t('add_key'), act(async () => { const r = await ask({title: t('add_key_title', c.name), help: t('add_key_help'), ok: t('allow'), fields: h('label', {class: 'field'}, t('player_key'), h('input', {name: 'key', pattern: '[0-9A-Fa-f]{64}', required: true, autocomplete: 'off', spellcheck: 'false'}))}); if (r) { await api('access', {key: r.key, add: [c.id]}); toast(t('allowed')); await loadView(); } }), 'small', {'data-focus': 'addkey'}), d.keys.length ? button(t('remove_access'), act(() => removeAccess(c)), 'small bad', {'data-focus': 'noaccess'}) : null)])) : null)];
 };
+/** One player with access. Permanent access stays, temporary access ends when the company is locked. */
+function accessRow(c, d, k) {
+  const name = k.name || t('unknown_player'), id = 'c' + k.key.slice(0, 12), kind = k.temporary ? 'key_temporary' : 'key_permanent';
+  const stuck = k.temporary && d.open && k.online;
+  const drop = async () => {
+    if (!await ask({title: t('drop_key_ask', name, c.name), help: t(d.open && k.online ? 'drop_key_open' : d.open ? 'drop_key_later' : 'drop_key_help'), ok: t('remove'), bad: true})) return;
+    const r = await api('access', {key: k.key, remove: [c.id]});
+    toast(t(r.temporary.length ? 'access_now_temporary' : 'access_one_removed')); await loadView();
+  };
+  const keep = async () => { await api('access', {key: k.key, add: [c.id]}); toast(t('access_kept')); await loadView(); };
+  return h('div', {class: 'key-row' + (k.temporary ? ' temporary' : ''), oncontextmenu: contextMenu(() => [name, [t('copy_key'), () => copyText(k.key)], k.temporary ? [t('keep_access'), keep] : false, [t('remove_one_access'), drop, 'bad', stuck]])},
+    h('div', {class: 'grow'}, h('div', {class: 'row'}, h('b', {}, name), h('span', {class: 'tag ' + (k.temporary ? 'temporary' : 'permanent'), title: t(kind + '_help')}, t(kind)), k.online ? h('span', {class: 'tag'}, t('online')) : null),
+      keyText(k.key, id), k.seen ? h('div', {class: 'soft hint'}, t('last_seen', when(k.seen))) : null),
+    h('div', {class: 'row'}, k.temporary ? button(t('keep_access'), act(keep), 'small', {'data-focus': 'keep' + id}) : null, button(t('remove'), act(drop), 'small bad', {'data-focus': 'k' + id, disabled: stuck, title: stuck ? t('drop_key_stuck') : null})));
+}
 function companyDetails(c) {
   const tab = segment(S.companyTab, [['development', t('development')], ['vehicles', t('vehicles')]], (v) => { S.companyTab = v; drawView(); loadView().catch(report); });
   if (S.companyTab === 'vehicles') return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('div', {class: 'grow'}, tab), S.game.script ? more(() => [t('vehicles'), [t('refresh'), () => loadView()], null, ...['start', 'stop', 'depot', 'sell'].map((a) => [t('fleet_' + a), () => fleet(c, a), a === 'sell' ? 'bad' : ''])], 'fleet') : null), vehicleTable());

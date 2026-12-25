@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0 (2026-12-25)
+
+* The page Players shows the public key of every connected player, with buttons to show it in full and to copy it
+* Players with access to a company: whole keys can be shown and copied, permanent access is marked apart
+  from access that exists only while the company is open, and can be given permanently with one click
+* The access dialog of a player ticks only permanent access. Companies open to everyone looked permanent there
+* Single keys can be removed also while the company is open to everyone
+* The table of companies marks companies that are open to everyone and shows who is playing in them now
+* No empty colour frame next to spectators any more
+* Passwords of the server and of companies have a copy button, the buttons are aligned
+
 ## 1.3.0 (2026-12-25)
 
 * Companies can be opened to everyone and locked again with a switch in "Password and access". Locking

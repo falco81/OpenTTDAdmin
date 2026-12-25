@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,11 +20,42 @@ type openCompanies struct {
 	mu    sync.Mutex
 	loads int
 	done  map[string]bool // era, company and key that need no further check
+
+	// What the database holds, for every state sent to the browsers.
+	all atomic.Pointer[map[openCompany]bool]
 }
 
 type openCompany struct {
 	ID  int
 	Era string
+}
+
+func (o *openCompanies) shown(id int, era string) bool {
+	all := o.all.Load()
+	return all != nil && (*all)[openCompany{id, era}]
+}
+
+// loadOpen reads the open companies after a change and tells the browsers.
+func (s *server) loadOpen() error {
+	rows, err := s.db.db.Query(`SELECT company,era FROM open_companies`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	all := map[openCompany]bool{}
+	for rows.Next() {
+		var c openCompany
+		if err := rows.Scan(&c.ID, &c.Era); err != nil {
+			return err
+		}
+		all[c] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	s.open.all.Store(&all)
+	s.game.publish()
+	return nil
 }
 
 func (s *server) isOpen(id int) (bool, error) {
@@ -129,6 +161,9 @@ func (s *server) openCompany(ctx context.Context, id int, author string) error {
 	if _, err := s.db.db.Exec(`INSERT IGNORE INTO open_companies (company,era,author,updated) VALUES (?,?,?,?)`, id, era, author, time.Now().UTC()); err != nil {
 		return err
 	}
+	if err := s.loadOpen(); err != nil {
+		return err
+	}
 	return s.syncOpenLocked(ctx)
 }
 
@@ -181,8 +216,10 @@ func (s *server) forgetOpen(id int, era string) error {
 	if _, err := s.db.db.Exec(`DELETE FROM open_companies WHERE company=? AND era=?`, id, era); err != nil {
 		return err
 	}
-	_, err := s.db.db.Exec(`DELETE FROM open_company_keys WHERE company=? AND era=?`, id, era)
-	return err
+	if _, err := s.db.db.Exec(`DELETE FROM open_company_keys WHERE company=? AND era=?`, id, era); err != nil {
+		return err
+	}
+	return s.loadOpen()
 }
 
 // keepAccess makes the access of a player permanent, so that locking the company does not end it.
@@ -194,6 +231,50 @@ func (s *server) keepAccess(id int, key string) {
 			log.Printf("open companies: %v", err)
 		}
 	}
+}
+
+// temporaryKeys returns the keys that have access only because the company is open.
+func (s *server) temporaryKeys(id int) (map[string]bool, error) {
+	out := map[string]bool{}
+	era, ok := s.companyEra(id)
+	if !ok {
+		return out, nil
+	}
+	rows, err := s.db.db.Query(`SELECT pubkey FROM open_company_keys WHERE company=? AND era=?`, id, era)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
+}
+
+// removeAccess takes the access of one key to a company. In an open company a connected player
+// would get it back at once, so there it only becomes temporary and ends when the company is locked.
+func (s *server) removeAccess(ctx context.Context, id int, key string) (temporary bool, err error) {
+	s.open.mu.Lock()
+	defer s.open.mu.Unlock()
+	open, err := s.isOpen(id)
+	if err != nil {
+		return false, err
+	}
+	era, _ := s.companyEra(id)
+	if open && slices.ContainsFunc(s.game.snapshot().Clients, func(c Client) bool { return c.Key == key }) {
+		_, err := s.db.db.Exec(`INSERT IGNORE INTO open_company_keys (company,era,pubkey) VALUES (?,?,?)`, id, era, key)
+		return true, err
+	}
+	if err := s.changeKey(ctx, id, key, false); err != nil {
+		return false, err
+	}
+	s.open.done = nil // the player gets access again when joining an open company
+	_, err = s.db.db.Exec(`DELETE FROM open_company_keys WHERE company=? AND era=? AND pubkey=?`, id, era, key)
+	return false, err
 }
 
 func (s *server) postCompanyOpen(w http.ResponseWriter, r *http.Request, a *Admin) {

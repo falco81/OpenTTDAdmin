@@ -117,6 +117,10 @@ or Players:
   Locking the company again takes back only the access that came from this. The web service must be
   running for new players to get in.
 
+The list of players with access tells permanent access from access that exists only while the company
+is open. Each key can be shown in full, copied, removed or made permanent. Keys of connected players
+are also on the page Players.
+
 Whoever founds a company gets access to it from the game.
 
 ### Access by key

@@ -13,6 +13,7 @@ const S = {
 // The colours OpenTTD uses for companies, in its own order.
 const LIVERY = ['#1c4a8c', '#4c8d5c', '#d4708c', '#e8c030', '#c4242c', '#3c9cd8', '#4c9c24', '#345c1c', '#2c78dc', '#d0805c', '#686ca4', '#7454c8', '#f49018', '#80604c', '#8c8c8c', '#e4e4e4'];
 const ICONS = {
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1', check: 'M5 12.500l4.500 4.500L19 7.500',
   overview: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z', live: 'M4 5h16v11H4zM9 20h6M10.5 8.5v4l3.5-2z', map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
   players: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.500a3.5 3.5 0 0 1 0 6.500M18.5 14.500c2 .8 3 2.7 3 5.5', companies: 'M4 20V9l6-4v15M10 20V9h10v11M3 20h18M14 13h2M14 16.500h2',
   world: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', eye: 'M2 12s3.500-6 10-6 10 6 10 6-3.500 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', eyeoff: 'M3 3l18 18M10 6.200A9.500 9.500 0 0 1 12 6c6.500 0 10 6 10 6a17 17 0 0 1-3 3.600M6.500 7.500C3.500 9.300 2 12 2 12s3.500 6 10 6c1.700 0 3.200-.4 4.500-1', more: 'M5 12h.01M12 12h.01M19 12h.01', pause: 'M8 5v14M16 5v14', play: 'M7 5l12 7-12 7z',
@@ -61,7 +62,7 @@ const total = (a) => a.reduce((x, y) => x + y, 0);
 const companyById = (id) => S.companies.find((c) => c.id === id);
 const livery = (c) => h('i', {class: 'livery', style: {background: c ? LIVERY[c.colour] || '#888' : 'transparent'}});
 const companyName = (id) => (id === 255 ? t('spectator') : (companyById(id) || {}).name || (id ? `${t('company')} ${id}` : ''));
-const companyTag = (id) => h('span', {class: 'co'}, livery(companyById(id)), companyName(id));
+const companyTag = (id) => h('span', {class: 'co'}, companyById(id) ? livery(companyById(id)) : null, companyName(id));
 
 function toast(text, bad) {
   const e = h('div', {class: 'toast' + (bad ? ' bad' : '')}, text);
@@ -155,7 +156,19 @@ function secretText(key, get) {
   const show = () => { const v = S.shown[key], on = v !== undefined; out.textContent = on ? v || t('not_set') : '••••••••'; b.replaceChildren(icon(on ? 'eyeoff' : 'eye')); b.title = t(on ? 'hide_value' : 'show_value'); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on)); };
   b.onclick = async () => { try { if (S.shown[key] !== undefined) delete S.shown[key]; else { S.shown[key] = await get(); setTimeout(() => { delete S.shown[key]; if (out.isConnected) show(); }, 60000); } show(); } catch (e) { report(e); } };
   show();
-  return h('span', {class: 'secret grow'}, out, b);
+  return h('span', {class: 'secret grow'}, out, b, copyButton(async () => { const v = S.shown[key] !== undefined ? S.shown[key] : await get(); if (!v) throw new ApiError(t('nothing_to_copy')); return v; }, 'copy-' + key));
+}
+function copyButton(get, focus, label = 'copy') {
+  return h('button', {class: 'icon', type: 'button', title: t(label), 'aria-label': t(label), 'data-focus': focus, onclick: (e) => { e.stopPropagation(); act(async () => copyText(await get()))(); }}, icon('copy'));
+}
+/** A public key: shortened until its eye is clicked, always copied in full. */
+const fullKeys = new Set();
+function keyText(key, id) {
+  if (!key) return h('span', {class: 'soft'}, '–');
+  const full = fullKeys.has(id), label = t(full ? 'key_short' : 'key_full');
+  return h('span', {class: 'secret key'}, h('code', {class: 'hidden-value'}, full ? key : key.slice(0, 16) + '…'),
+    h('button', {class: 'icon', type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(full), 'data-focus': 'kf' + id, onclick: () => { if (!fullKeys.delete(id)) fullKeys.add(id); drawView(); }}, icon(full ? 'eyeoff' : 'eye')),
+    copyButton(() => key, 'kc' + id, 'copy_key'));
 }
 async function changeSecret(name, label) {
   const r = await ask({title: t(label), help: t('game_password_help'), ok: t('save'), check: samePasswords, fields: [passwordField('password', 'new_password', {maxlength: '32'}), passwordField('repeat', 'repeat_password', {maxlength: '32'})]});
@@ -405,7 +418,7 @@ const players = {
   write: (c) => { S.chatTo = 'client:' + c.id; go('chat'); },
   async access(c) {
     const d = await api('access?client=' + c.id), had = new Set(d.companies);
-    const r = await ask({title: t('access_title', c.name), help: t('access_help'), ok: t('save'), fields: h('div', {class: 'checks'}, S.companies.map((x) => h('label', {class: 'row'}, h('input', {type: 'checkbox', name: 'c' + x.id, checked: had.has(x.id)}), livery(x), h('span', {class: 'grow'}, `${x.id}. ${x.name}`))))});
+    const r = await ask({title: t('access_title', c.name), help: t('access_help'), ok: t('save'), fields: h('div', {class: 'checks'}, S.companies.map((x) => h('label', {class: 'row'}, h('input', {type: 'checkbox', name: 'c' + x.id, checked: had.has(x.id)}), livery(x), h('span', {class: 'grow'}, `${x.id}. ${x.name}`), d.temporary.includes(x.id) ? h('span', {class: 'tag temporary'}, t('key_temporary')) : null)))});
     if (!r) return;
     const add = S.companies.filter((x) => r['c' + x.id] && !had.has(x.id)).map((x) => x.id), remove = S.companies.filter((x) => !r['c' + x.id] && had.has(x.id)).map((x) => x.id);
     if (add.length || remove.length) { await api('access', {key: d.key, add, remove}); toast(t('access_saved')); if (S.view === 'companies') await loadView(); }
@@ -416,13 +429,13 @@ const players = {
   async ban(c) { const r = await ask({title: t('ban_title', c.name), help: t('ban_help', c.ip), ok: t('ban'), bad: true, fields: reasonField()}); if (r) { await api('action', {action: 'ban', client: c.id, text: r.text}); toast(t('banned')); loadView().catch(report); } }
 };
 const playerItems = (c) => [c.name, [t('write'), () => players.write(c)], S.companies.length ? [t('access'), () => players.access(c)] : false, [t('move'), () => players.move(c)], [t('rename'), () => players.rename(c)],
-  companyById(c.company) ? [t('open_company', companyName(c.company)), () => pickCompany(c.company)] : false, c.web ? false : [t('copy_address'), () => copyText(c.ip)], null, [t('kick'), () => players.kick(c), 'bad'], c.web ? false : [t('ban'), () => players.ban(c), 'bad']];
+  companyById(c.company) ? [t('open_company', companyName(c.company)), () => pickCompany(c.company)] : false, c.key ? [t('copy_key'), () => copyText(c.key)] : false, c.web ? false : [t('copy_address'), () => copyText(c.ip)], null, [t('kick'), () => players.kick(c), 'bad'], c.web ? false : [t('ban'), () => players.ban(c), 'bad']];
 PAGES.players = () => {
-  const row = (c) => h('tr', {oncontextmenu: contextMenu(() => playerItems(c))}, h('td', {}, h('b', {}, c.name)), h('td', {}, companyTag(c.company)), h('td', {class: 'nowrap'}, c.web ? h('span', {class: 'tag'}, t('web_client')) : c.ip), h('td', {}, h('div', {class: 'row'},
+  const row = (c) => h('tr', {oncontextmenu: contextMenu(() => playerItems(c))}, h('td', {}, h('b', {}, c.name)), h('td', {}, companyTag(c.company)), h('td', {class: 'nowrap'}, c.web ? h('span', {class: 'tag'}, t('web_client')) : c.ip), h('td', {}, keyText(c.key, 'p' + c.id)), h('td', {}, h('div', {class: 'row', style: {flexWrap: 'nowrap'}},
     [['write', 'w', ''], S.companies.length ? ['access', 'a', ''] : null, ['move', 'm', ''], ['kick', 'k', 'bad'], c.web ? null : ['ban', 'b', 'bad']].filter(Boolean).map(([k, f, cls]) => button(t(k), act(() => players[k](c)), 'small ' + cls, {'data-focus': f + c.id})), more(() => playerItems(c), 'pm' + c.id))));
   const unban = (b) => act(async () => { await api('action', {action: 'unban', value: b.index}); await loadView(); }, 'unbanned');
   return [header(t('players')), offlineNote(), h('div', {class: 'stack'},
-    h('section', {class: 'sheet'}, S.clients.length ? h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, ['name', 'company', 'address', 'actions_col'].map((k) => h('th', {}, k === 'actions_col' ? h('span', {class: 'sr'}, t('action')) : t(k))))), h('tbody', {}, S.clients.map(row)))) : h('div', {class: 'empty'}, t('no_players'))),
+    h('section', {class: 'sheet'}, S.clients.length ? h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, ['name', 'company', 'address', 'player_key', 'actions_col'].map((k) => h('th', {}, k === 'actions_col' ? h('span', {class: 'sr'}, t('action')) : t(k))))), h('tbody', {}, S.clients.map(row)))) : h('div', {class: 'empty'}, t('no_players'))),
     h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('bans'))), S.bans && S.bans.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, S.bans.map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {}, b.address), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans'))))];
 };
 

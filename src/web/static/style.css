@@ -203,8 +203,18 @@ td.num .icon.more{vertical-align:middle}
 .secret input{flex:1}
 .hidden-value{overflow-wrap:anywhere;font-size:14px}
 .hint{font-size:13.5px}
-.secrets{display:grid;gap:4px 14px;grid-template-columns:auto 1fr;align-items:center;margin:0}
-.secrets dt{color:var(--soft)}.secrets dd{margin:0;flex-wrap:nowrap}
+.secrets{display:grid;gap:4px 14px;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;margin:0}
+.secrets dt{color:var(--soft)}.secrets dd{margin:0;grid-column:2/-1;display:grid;grid-template-columns:subgrid}
+.secret.grow .hidden-value{flex:1}
+.secret .icon svg{width:18px;height:18px}
+.key .hidden-value{font-size:13px}
+.key-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:9px 16px;border-top:1px solid var(--line);border-left:4px solid var(--act)}
+.key-row.temporary{border-left:4px dashed var(--amber)}
+.key-row>.grow{min-width:0;flex-basis:240px}
+.tag.members{border-color:var(--act);color:inherit}.tag.members::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--act);margin-right:5px;vertical-align:1px}
+.name-tags{display:inline-flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.tag.permanent{border-color:var(--act);color:inherit}
+.tag.temporary{border:1px dashed var(--amber);color:inherit}
 .sub{padding:8px 16px 4px;border-top:1px solid var(--line);color:var(--soft);font-weight:600;font-size:13.5px}
 .sheet .pad.row{padding:12px 16px}
 dialog.wide{width:min(760px,calc(100vw - 32px))}

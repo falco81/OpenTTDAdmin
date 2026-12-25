@@ -66,7 +66,7 @@ type Client struct {
 	IP      string `json:"ip"`
 	Company int    `json:"company"` // 1-based, 255 for spectators
 	Web     bool   `json:"web"`
-	Key     string `json:"-"`
+	Key     string `json:"key"` // public key, known shortly after the player joined
 }
 
 // Company is the live state of one company.
@@ -86,6 +86,7 @@ type Company struct {
 	Delivered int       `json:"delivered"`
 	Vehicles  [5]uint16 `json:"vehicles"` // train, truck, bus, aircraft, ship
 	Stations  [5]uint16 `json:"stations"`
+	Open      bool      `json:"open"` // open to everyone, see open.go
 }
 
 // GameInfo describes the running game.
@@ -125,6 +126,7 @@ type Game struct {
 	onReady  func()
 	onClient func(Client)
 	onClosed func(company int, era string)
+	isOpen   func(company int, era string) bool
 
 	mu        sync.RWMutex
 	info      GameInfo
@@ -586,7 +588,9 @@ func (g *Game) snapshot() Snapshot {
 		s.Clients = append(s.Clients, *c)
 	}
 	for _, c := range g.companies {
-		s.Companies = append(s.Companies, *c)
+		o := *c
+		o.Open = g.isOpen != nil && g.isOpen(o.ID, fmt.Sprintf("%d/%d", g.info.Seed, o.Founded))
+		s.Companies = append(s.Companies, o)
 	}
 	sort.Slice(s.Clients, func(i, j int) bool { return s.Clients[i].ID < s.Clients[j].ID })
 	sort.Slice(s.Companies, func(i, j int) bool { return s.Companies[i].ID < s.Companies[j].ID })
@@ -691,10 +695,11 @@ func (g *Game) tell(id uint32, text string) {
 
 func (g *Game) setKey(id uint32, key string) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	if c := g.clients[id]; c != nil {
 		c.Key = key
 	}
+	g.mu.Unlock()
+	g.publish()
 }
 
 // refreshCompanies asks for the newest figures instead of waiting for the weekly update.
