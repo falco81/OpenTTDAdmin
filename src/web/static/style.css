@@ -242,8 +242,19 @@ fieldset.field{border:0;margin:0;padding:0;min-width:0}
 [hidden]{display:none!important}
 /* The live game keeps its size and goes on behind the other pages. */
 #live[hidden]{display:flex!important;visibility:hidden;position:absolute;inset:0;z-index:-1;pointer-events:none}
-.steps{display:flex;flex-wrap:wrap;gap:6px 20px;margin:0;padding:0;list-style:none;color:var(--soft)}
-.steps li[data-on]{color:inherit;font-weight:600}
+.progress{display:grid;gap:18px;padding-block:18px!important}
+.steps{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0;padding:0;list-style:none;color:var(--soft)}
+.steps li{position:relative;display:grid;justify-items:center;gap:8px;text-align:center;font-size:14px}
+.steps li+li::before{content:"";position:absolute;top:16px;right:calc(50% + 23px);width:calc(100% - 46px);height:4px;border-radius:2px;background:var(--line)}
+.steps li.done::before,.steps li.now::before{background:var(--act)!important}
+.steps .dot{position:relative;width:36px;height:36px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:600;font-variant-numeric:tabular-nums}
+.steps .dot svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.steps .done{color:var(--ink)}.steps .done .dot{background:var(--act);border-color:var(--act);color:var(--act-ink)}
+.steps .now{color:var(--ink);font-weight:700}.steps .now .dot{background:var(--amber);border-color:var(--amber);color:#2b1f00}
+.steps .now .dot::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:3px solid transparent;border-top-color:var(--amber);border-right-color:var(--amber);animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.steps .now .dot::after{animation:none;border-color:var(--amber)}}
+@media (max-width:620px){.steps{grid-auto-flow:row;gap:16px}.steps li{grid-template-columns:36px 1fr;justify-items:start;align-items:center;gap:14px;text-align:left;font-size:15px}.steps li+li::before{top:-14px;left:16px;right:auto;width:4px;height:12px}}
 .notes{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:inherit}
 pre.log-tail{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12.5px;max-height:260px;overflow:auto}
 .icon.more svg{stroke-width:3.4}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 (2026-12-25)
+
+* A running update shows its progress clearly: finished steps are ticked, the current one is highlighted and
+  turns, and the restart of the web interface is a step of its own
+
 ## 1.4.1 (2026-12-25)
 
 * Game settings: the switch "Show expert settings" no longer slides over the list of groups when scrolling
