@@ -583,7 +583,7 @@ PAGES.settings = () => {
   const subs = [...new Set(list.map((e) => (q ? '' : e.sub || '')))];
   const search = h('input', {type: 'search', id: 'find', placeholder: t('search'), 'aria-label': t('search'), value: S.find, oninput: (e) => { S.find = e.target.value; const p = e.target.selectionStart; drawView(); $('find').focus(); $('find').setSelectionRange(p, p); }});
   return [head, S.target === 'next' ? h('div', {class: 'note', style: {marginBottom: '18px'}}, t('next_help')) : null, h('div', {class: 'set'},
-    h('div', {class: 'stack', style: {gap: '12px'}}, search, h('div', {class: 'cats'}, groups.map((g) => h('button', {type: 'button', 'aria-pressed': String(!q && g === S.cat), onclick: () => { S.cat = g; S.find = ''; drawView(); $('main').scrollTop = 0; }}, gname(g)))), h('label', {class: 'row', style: {flexWrap: 'nowrap'}}, h('input', {type: 'checkbox', checked: S.expert, onchange: (e) => { S.expert = e.target.checked; drawView(); }}), t('expert'))),
+    h('div', {class: 'stack side', style: {gap: '12px'}}, search, h('div', {class: 'cats'}, groups.map((g) => h('button', {type: 'button', 'aria-pressed': String(!q && g === S.cat), onclick: () => { S.cat = g; S.find = ''; drawView(); $('main').scrollTop = 0; }}, gname(g)))), h('label', {class: 'row', style: {flexWrap: 'nowrap'}}, h('input', {type: 'checkbox', checked: S.expert, onchange: (e) => { S.expert = e.target.checked; drawView(); }}), t('expert'))),
     h('div', {class: 'stack'}, list.length ? subs.map((s) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, q ? t('all_found') : s ? gname(s) : gname(S.cat))), list.filter((e) => q || (e.sub || '') === s).slice(0, 80).map(safeOption))) : h('div', {class: 'empty'}, t('none_found'))))];
 };
 

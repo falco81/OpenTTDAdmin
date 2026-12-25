@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 (2026-12-25)
+
+* Game settings: the switch "Show expert settings" no longer slides over the list of groups when scrolling
+* The setting for the number of companies says that OpenTTD allows no more than 15
+
 ## 1.4.0 (2026-12-25)
 
 * The page Players shows the public key of every connected player, with buttons to show it in full and to copy it
