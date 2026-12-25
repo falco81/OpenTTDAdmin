@@ -349,7 +349,7 @@ func useMods(list, roots, needs []gameMod, onlyReplace bool) ([]gameMod, bool) {
 
 // setNext tries a list for new maps and stores it. Settings of mods that left it are remembered.
 func (m *mods) setNext(ctx context.Context, list []gameMod) ([]gameMod, *modResult, error) {
-	list, err := m.known(ctx, list)
+	list, err := m.known(ctx, list, true)
 	if err != nil {
 		return nil, nil, err
 	}

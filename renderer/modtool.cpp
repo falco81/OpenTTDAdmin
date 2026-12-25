@@ -96,6 +96,10 @@ static json Brief(const GRFConfig &c)
 static json Describe(const GRFConfig &c)
 {
 	json j = Brief(c);
+	/* The game itself never fills in the defaults of a mod from the configuration file, missing values are zero. */
+	GRFConfig fresh(c);
+	fresh.SetParameterDefaults();
+	j["params"] = fresh.param;
 	j["text"] = TextOf(c.info);
 	j["url"] = TextOf(c.url);
 	j["minVersion"] = c.min_loadable_version;
@@ -362,6 +366,43 @@ static size_t Collage(const std::vector<Drawable> &list, int width, int height, 
 	return WritePng(path, cut, w, h) ? count : 0;
 }
 
+/** Things from a list of sprites that are large enough to show something. */
+static std::vector<Drawable> Pick(const std::vector<SpriteID> &sprites)
+{
+	std::vector<Drawable> out;
+	/* Decoding all of a large mod would take long. */
+	size_t step = std::max<size_t>(1, sprites.size() / 600);
+	for (size_t i = 0; i < sprites.size(); i += step) {
+		Drawable d{.sprite = sprites[i]};
+		if (Measure(d) && d.Width() >= 40 && d.Height() >= 24) out.push_back(d);
+	}
+	return out;
+}
+
+/** Sprites straight from the file, for mods that do nothing alone, for example because they extend another mod. */
+static std::vector<Drawable> FindInFile(const GRFConfig &c)
+{
+	SpriteFile &file = OpenCachedSpriteFile(c.filename, Subdirectory::NewGrf, c.palette & GRFP_USE_MASK);
+	const bool v2 = file.GetContainerVersion() >= 2;
+	if (file.GetContainerVersion() == 0) return {};
+	ReadGRFSpriteOffsets(file);
+	if (v2 && file.ReadByte() != 0) return {};
+	std::vector<SpriteID> sprites;
+	SpriteID next = GetMaxSpriteID();
+	for (uint n = 0; sprites.size() < 200000; n++) {
+		size_t pos = file.GetPos();
+		uint32_t num = v2 ? file.ReadDword() : file.ReadWord();
+		if (num == 0) break;
+		if (file.ReadByte() == 0xFF) {
+			file.SkipBytes(num);
+			continue;
+		}
+		file.SeekTo(pos, SEEK_SET);
+		if (LoadNextSprite(next, file, n)) sprites.push_back(next++);
+	}
+	return Pick(sprites);
+}
+
 /** Everything in a mod that can be drawn in the current landscape. */
 static std::vector<Drawable> FindDrawables(const GRFConfig &c)
 {
@@ -381,23 +422,25 @@ static std::vector<Drawable> FindDrawables(const GRFConfig &c)
 		if (f == nullptr || !f->GetFilename().ends_with(c.filename)) continue;
 		sprites.push_back(i);
 	}
-	/* Decoding all of a large mod would take long. */
-	size_t step = std::max<size_t>(1, sprites.size() / 600);
-	for (size_t i = 0; i < sprites.size(); i += step) {
-		Drawable d{.sprite = sprites[i]};
-		if (Measure(d) && d.Width() >= 40 && d.Height() >= 24) out.push_back(d);
-	}
-	return out;
+	return Pick(sprites);
 }
 
 /** Draw a small and a large picture of a mod in the landscape where most of it can be seen. */
-[[noreturn]] static void Preview(const std::string &path, const char *list)
+[[noreturn]] static void Preview(const std::string &path, const char *list, bool only_file)
 {
 	_networking = _network_server = _network_dedicated = false;
-	for (int climate = 0; climate < 4; climate++) {
+	for (int climate = 0; climate < 5; climate++) {
 		_grfconfig_newgame = ReadList(list);
 		if (_grfconfig_newgame.size() != 1) Fail("list");
-		_settings_newgame.game_creation.landscape = static_cast<LandscapeType>(climate);
+		if (only_file) climate = 4;
+		const bool from_file = climate == 4; // nothing was found with the mod switched on
+		std::unique_ptr<GRFConfig> mod = std::make_unique<GRFConfig>(*_grfconfig_newgame.front());
+		if (from_file) {
+			_grfconfig_newgame.clear();
+		} else {
+			_grfconfig_newgame.front()->SetParameterDefaults();
+		}
+		_settings_newgame.game_creation.landscape = static_cast<LandscapeType>(climate % 4);
 		_settings_newgame.game_creation.map_x = _settings_newgame.game_creation.map_y = 6;
 		_settings_newgame.game_creation.generation_seed = 1;
 		_settings_game = _settings_newgame;
@@ -405,10 +448,10 @@ static std::vector<Drawable> FindDrawables(const GRFConfig &c)
 		_game_mode = GameMode::Normal;
 		GenerateWorldSetCallback(nullptr);
 		GenerateWorld(GWM_EMPTY, 1 << 6, 1 << 6, false);
-		if (_grfconfig.empty() || _grfconfig.front()->status == GRFStatus::Disabled) continue;
+		if (!from_file && (_grfconfig.empty() || _grfconfig.front()->status == GRFStatus::Disabled)) continue;
 		_gui_scale = 200;
 		_gui_zoom = ZoomLevel::In2x;
-		std::vector<Drawable> all = FindDrawables(*_grfconfig.front());
+		std::vector<Drawable> all = from_file ? FindInFile(*mod) : FindDrawables(*_grfconfig.front());
 		if (all.empty()) continue;
 		size_t small = Collage(Spread(all, all.front().sprite == 0 ? 12 : 7), all.front().sprite == 0 ? 480 : 640, all.front().sprite == 0 ? 270 : 360, path + "-s.png");
 		size_t large = Collage(Spread(all, 40), 1280, 800, path + "-l.png");
@@ -433,7 +476,7 @@ void RunModTool(const std::string &job)
 		LoadGame(save);
 		Finish({{"mods", List(_grfconfig)}, {"uses", Uses()}});
 	}
-	if (job == "preview") Preview(arg("OPENTTD_MOD_OUT"), arg("OPENTTD_MOD_LIST"));
+	if (job == "preview") Preview(arg("OPENTTD_MOD_OUT"), arg("OPENTTD_MOD_LIST"), arg("OPENTTD_MOD_RAW")[0] != 0);
 	if (job == "new") {
 		_grfconfig_newgame = ReadList(arg("OPENTTD_MOD_LIST"));
 		_settings_newgame.game_creation.landscape = static_cast<LandscapeType>(std::clamp(arg("OPENTTD_MOD_CLIMATE")[0] - '0', 0, 3));

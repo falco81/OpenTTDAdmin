@@ -57,6 +57,7 @@ func (s *server) getMods(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	for i := range next {
 		if j := slices.IndexFunc(files, func(f *modFile) bool { return f.key() == next[i].key() }); j >= 0 {
 			next[i].Name = files[j].Name
+			next[i].Params = startParams(next[i].Params, nil, files[j].Params, true)
 		} else {
 			next[i].Missing = true
 		}
@@ -278,7 +279,7 @@ func (m *mods) download(ids []uint32, use modUse) {
 		var now *modResult
 		if now, err = m.current(ctx); err == nil {
 			run, change = useMods(now.Mods, got, needs, use.Replace)
-			if run, err = m.known(ctx, run); err != nil {
+			if run, err = m.known(ctx, run, false); err != nil {
 				change = false
 			}
 		}
@@ -362,7 +363,7 @@ func (s *server) postMods(w http.ResponseWriter, r *http.Request, a *Admin) {
 		s.hub.broadcast("mods", nil)
 		reply(w, map[string]any{"ok": true, "result": res.Mods})
 	case "change":
-		list, err := m.known(r.Context(), in.Mods)
+		list, err := m.known(r.Context(), in.Mods, false)
 		if err == nil {
 			err = m.startChange(list)
 		}

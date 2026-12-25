@@ -17,7 +17,7 @@ func TestMissingPictures(t *testing.T) {
 	list := []*catalogueItem{item("A", 5<<20), item("B", 9), item("C", 7), item("D", 1)}
 	os.WriteFile(picturePath(list[1].key(), "-s.png"), nil, 0600)
 	os.WriteFile(picturePath("0000000C|"+sum("0"), "-s.png"), nil, 0600) // an older version
-	os.WriteFile(picturePath(list[3].key(), ".none"), nil, 0600)
+	os.WriteFile(picturePath(list[3].key(), noPicture), nil, 0600)
 	for _, x := range []struct {
 		o    pictureOptions
 		want string

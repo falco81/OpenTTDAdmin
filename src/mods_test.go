@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -149,5 +150,21 @@ func TestActiveMods(t *testing.T) {
 	m, err := activeMods(context.Background(), l.Addr().String())
 	if err != nil || len(m) != 1 || m[0].key() != "54535431|907FD00CCC567BB8EDA5F5A9DE4EB3B9" || m[0].Name != "Test Bus Set" {
 		t.Fatal(m, err)
+	}
+}
+
+func TestStartParams(t *testing.T) {
+	def, kept := []uint32{1, 2}, []uint32{7}
+	for i, x := range []struct {
+		now, kept []uint32
+		fresh     bool
+		want      []uint32
+	}{
+		{nil, nil, false, def}, {nil, []uint32{}, false, def}, {nil, kept, true, kept},
+		{[]uint32{}, nil, true, def}, {[]uint32{}, kept, false, []uint32{}}, {[]uint32{0}, kept, true, []uint32{0}},
+	} {
+		if got := startParams(x.now, x.kept, def, x.fresh); !slices.Equal(got, x.want) {
+			t.Errorf("%d: %v, want %v", i, got, x.want)
+		}
 	}
 }

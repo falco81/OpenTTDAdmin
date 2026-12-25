@@ -421,7 +421,10 @@ func (m *mods) wanted() (list []gameMod, chosen bool, err error) {
 }
 
 // known checks a list from the browser and fills in what belongs to the files.
-func (m *mods) known(ctx context.Context, list []gameMod) ([]gameMod, error) {
+//
+// A mod without settings gets the defaults of the mod, because the game would take zeros. fresh does it also for
+// an empty list of settings, which must stay as it is in a running game.
+func (m *mods) known(ctx context.Context, list []gameMod, fresh bool) ([]gameMod, error) {
 	files, err := m.scan(ctx)
 	if err != nil {
 		return nil, err
@@ -445,15 +448,20 @@ func (m *mods) known(ctx context.Context, list []gameMod) ([]gameMod, error) {
 		if len(w.Params) > 128 {
 			return nil, codeError("bad_value")
 		}
-		if w.Params == nil {
-			w.Params = kept[f.ID]
-		}
-		if w.Params == nil {
-			w.Params = f.Params
-		}
+		w.Params = startParams(w.Params, kept[f.ID], f.Params, fresh)
 		out = append(out, gameMod{ID: f.ID, MD5: f.MD5, Name: f.Name, File: f.File, Params: w.Params})
 	}
 	return out, nil
+}
+
+func startParams(now, kept, defaults []uint32, fresh bool) []uint32 {
+	if len(now) > 0 || now != nil && !fresh {
+		return now
+	}
+	if len(kept) > 0 {
+		return kept
+	}
+	return defaults
 }
 
 func writeList(list []gameMod) (string, error) {
@@ -489,7 +497,7 @@ func (m *mods) prepareNew(ctx context.Context) error {
 	if err != nil || !chosen {
 		return err
 	}
-	if list, err = m.known(ctx, list); err != nil {
+	if list, err = m.known(ctx, list, true); err != nil {
 		return err
 	}
 	g := m.srv.game

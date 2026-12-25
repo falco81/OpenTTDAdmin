@@ -38,7 +38,7 @@ async function openModTab(tab) {
 }
 
 /* ---- settings of one mod ---- */
-const paramGet = (list, s) => (s.nr < list.length ? Math.floor(list[s.nr] / 2 ** s.bit) % 2 ** s.bits : s.def);
+const paramGet = (list, s) => (s.nr < list.length ? Math.floor(list[s.nr] / 2 ** s.bit) % 2 ** s.bits : 0); // the game takes missing values as zero
 function paramsWith(old, settings, values) {
   const out = old.slice();
   for (const s of settings) while (out.length <= s.nr) out.push(0);
@@ -170,7 +170,7 @@ async function wantPicture(key, force) {
 /** A picture of what is in the mod, or an icon of its category until there is one. */
 function modPicture(x, large) {
   const key = modKey(x), wait = !x.picture && (x.auto !== false || large);
-  const box = h('div', {class: 'mod-pic k-' + (x.kind || 'other') + (large ? ' large' : ''), 'data-mod': key}, x.picture === 'yes' ? h('img', {src: `api/mods/picture?key=${encodeURIComponent(key)}${large ? '&large=1' : ''}`, alt: '', loading: 'lazy'}) : modKindIcon(x.kind), wait ? h('span', {class: 'pic-wait'}, t('mod_pic_wait')) : null);
+  const box = h('div', {class: 'mod-pic k-' + (x.kind || 'other') + (large ? ' large' : ''), 'data-mod': key}, x.picture === 'yes' ? h('img', {src: `api/mods/picture?key=${encodeURIComponent(key)}${large ? '&large=1' : ''}`, alt: '', loading: 'lazy'}) : modKindIcon(x.kind), wait ? h('span', {class: 'pic-wait'}, t('mod_pic_wait')) : x.picture === 'none' ? h('span', {class: 'pic-wait'}, t('mod_pic_none')) : null);
   box.modInfo = x; box.modLarge = large;
   if (!x.picture && large) wantPicture(key, true); else if (wait && pictureWatch) pictureWatch.observe(box);
   return box;

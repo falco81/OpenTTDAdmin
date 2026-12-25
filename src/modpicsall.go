@@ -63,7 +63,7 @@ func pictureFiles() map[string]bool {
 	for _, f := range list {
 		key, ok := strings.CutSuffix(f.Name(), "-s.png")
 		if !ok {
-			if key, ok = strings.CutSuffix(f.Name(), ".none"); !ok {
+			if key, ok = strings.CutSuffix(f.Name(), noPicture); !ok {
 				continue
 			}
 		}
@@ -328,7 +328,7 @@ func (p *pictures) clean() {
 	}
 	for key := range pictureFiles() {
 		if !keep[key] {
-			for _, what := range []string{"-s.png", "-l.png", ".none"} {
+			for _, what := range []string{"-s.png", "-l.png", noPicture} {
 				os.Remove(picturePath(key, what))
 			}
 		}

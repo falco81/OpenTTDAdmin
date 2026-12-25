@@ -24,6 +24,9 @@ const (
 
 var modPictures = "/var/lib/OpenTTDAdmin/mods"
 
+// noPicture ends the name of a file that marks a mod without anything to draw.
+const noPicture = ".nopic"
+
 var modKeyForm = regexp.MustCompile(`^[0-9A-F]{8}\|[0-9A-F]{32}$`)
 
 type pictures struct {
@@ -47,7 +50,7 @@ func (p *pictures) state(key string) string {
 	if _, err := os.Stat(picturePath(key, "-s.png")); err == nil {
 		return "yes"
 	}
-	if _, err := os.Stat(picturePath(key, ".none")); err == nil {
+	if _, err := os.Stat(picturePath(key, noPicture)); err == nil {
 		return "none"
 	}
 	return ""
@@ -191,7 +194,14 @@ func (p *pictures) draw(key string) error {
 	out := filepath.Join(dir, "out")
 	c, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
-	res, err := runModTool(c, p.srv.cfg, dir, "32bpp-optimized", "preview", "OPENTTD_MOD_LIST="+list, "OPENTTD_MOD_OUT="+out)
+	env := []string{"OPENTTD_MOD_LIST=" + list, "OPENTTD_MOD_OUT=" + out}
+	res, err := runModTool(c, p.srv.cfg, dir, "32bpp-optimized", "preview", env...)
+	if err != nil && ctx.Err() == nil { // the mod breaks the game, its pictures can still be taken from the file
+		log.Printf("picture of mod %s: %v", key, err)
+		again, end := context.WithTimeout(ctx, time.Minute)
+		defer end()
+		res, err = runModTool(again, p.srv.cfg, dir, "32bpp-optimized", "preview", append(env, "OPENTTD_MOD_RAW=1")...)
+	}
 	if err != nil || res.Pictures == 0 {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -199,17 +209,23 @@ func (p *pictures) draw(key string) error {
 		if err != nil {
 			log.Printf("picture of mod %s: %v", key, err)
 		}
-		return os.WriteFile(picturePath(key, ".none"), nil, 0600)
+		return os.WriteFile(picturePath(key, noPicture), nil, 0600)
 	}
 	if err := os.Rename(out+"-l.png", picturePath(key, "-l.png")); err != nil {
 		return err
 	}
-	os.Remove(picturePath(key, ".none"))
+	os.Remove(picturePath(key, noPicture))
 	return os.Rename(out+"-s.png", picturePath(key, "-s.png"))
 }
 
 // tidy removes what an interrupted run has left.
 func (p *pictures) tidy() {
+	// Up to 1.11.0 mods were drawn without their default settings, so many looked empty. Try them again.
+	if l, err := filepath.Glob(filepath.Join(modPictures, "*.none")); err == nil {
+		for _, f := range l {
+			os.Remove(f)
+		}
+	}
 	if l, err := filepath.Glob(filepath.Join(modPictures, "tmp-*")); err == nil {
 		for _, d := range l {
 			os.RemoveAll(d)

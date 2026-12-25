@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.1 (2026-12-26)
+
+* Mods are installed with their default settings. Until now a mod installed on the web got zeros instead, so for
+  example some sets of trains offered no trains. New maps are repaired by themselves; for a mod in the running game
+  open its settings and use **Restore default values**
+* Settings of a mod in the running game show the values that the game really uses
+* Pictures are drawn with the default settings of the mod, and taken straight from the file if the mod does nothing
+  alone or cannot be started. Mods without a picture are tried again
+* Mods without any graphics say so in the catalogue
+
 ## 1.11.0 (2026-12-25)
 
 * Page Updates: pictures of all mods in the catalogue can be drawn at once, with a progress bar: only missing ones and new versions,
