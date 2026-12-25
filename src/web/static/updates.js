@@ -5,7 +5,8 @@ const UPDATE_STEPS = {
   game: [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'gup_verify'], ['backup', 'gup_backup'], ['install', 'gup_install'], ['restart', 'gup_restart']]
 };
 const PRODUCT = {app: 'OpenTTDAdmin', game: 'gup_server'};
-const productOf = (kind) => (kind === 'game' ? S.update.game : S.update);
+const productOf = (kind) => (kind === 'game' ? S.update.game : kind === 'mods' ? S.update.mods : S.update);
+const modUpdatesFound = () => ((S.update && S.update.mods.found && S.update.mods.found.mods) || []);
 const updateRunning = (kind) => !!(S.update && productOf(kind).job && UPDATE_STEPS[kind].some(([s]) => s === productOf(kind).job.state));
 const foundIn = (p) => (p.found && (p.found.releases || p.found.games)) || [];
 const updatesFound = () => (S.update ? foundIn(S.update).length + foundIn(S.update.game).length : 0);
@@ -36,9 +37,19 @@ async function saveUpdateUrl(url) {
   delete S.drafts.updateUrl;
   toast(t('upd_url_saved')); await loadView();
 }
+/** What the catalogue says about the used mods and another version of OpenTTD. */
+async function modsForUpgrade(version) {
+  let list;
+  try { list = await api('mods/compat?version=' + encodeURIComponent(version)); } catch (e) { return h('div', {class: 'note'}, h('b', {}, t('gup_mods_unknown')), h('div', {}, e.message)); }
+  if (!list.length) return null;
+  const odd = list.filter((m) => m.state !== 'ok');
+  if (!odd.length) return h('div', {class: 'note good'}, t('gup_mods_ok', version));
+  return h('div', {class: 'note' + (odd.some((m) => m.state === 'gone' && m.run) ? ' bad' : '')}, h('b', {}, t('gup_mods')), h('ul', {class: 'plain-list'}, odd.map((m) => h('li', {}, `${m.name || m.id} – ${t('gup_mod_' + m.state, version)}`))), h('div', {}, t('gup_mods_help')));
+}
 async function installUpdate(kind, version) {
   const game = kind === 'game', g = S.update.game;
-  const help = game ? h('div', {class: 'stack', style: {gap: '10px'}}, h('span', {}, t('gup_ask_help')), h('b', {}, t('gup_players', version)), version === g.client ? null : h('b', {}, t('gup_client', g.client))) : t('upd_ask_help');
+  const mods = game ? await modsForUpgrade(version) : null;
+  const help = game ? h('div', {class: 'stack', style: {gap: '10px'}}, h('span', {}, t('gup_ask_help')), mods, h('b', {}, t('gup_players', version)), version === g.client ? null : h('b', {}, t('gup_client', g.client))) : t('upd_ask_help');
   if (!await ask({title: t(game ? 'gup_ask' : 'upd_ask', version), help, ok: t('upd_install', version)})) return;
   await api('update', {action: 'install', kind, version});
   await loadView();
@@ -78,7 +89,7 @@ function product(kind) {
 }
 /** When to look for new versions. Every change is saved at once. */
 function planRow(kind) {
-  const plan = {...productOf(kind).plan}, label = kind === 'game' ? t(PRODUCT.game) : PRODUCT.app;
+  const plan = {...productOf(kind).plan}, label = kind === 'game' ? t(PRODUCT.game) : kind === 'mods' ? t('mods') : PRODUCT.app;
   const save = (change) => act(async () => { Object.assign(plan, change); await api('update', {action: 'plan', kind, plan: {every: plan.every, day: plan.day, time: plan.time}}); await loadUpdate(); drawView(); }, 'saved')();
   const pick = (name, value, options, set) => h('select', {'aria-label': `${label}: ${name}`, 'data-focus': `plan-${kind}-${name}`, onchange: (e) => save(set(e.target.value))}, options.map(([v, text]) => h('option', {value: v, selected: String(v) === String(value)}, text)));
   const weekday = (d) => new Date(Date.UTC(2023, 0, 1 + d)).toLocaleDateString(locale(), {weekday: 'long', timeZone: 'UTC'});
@@ -97,6 +108,6 @@ PAGES.updates = () => {
     h('div', {class: 'row'}, h('button', {class: 'btn go', disabled: busy}, t('save')), u.url === u.default ? null : button(t('upd_default'), act(() => saveUpdateUrl(u.default)), '', {disabled: busy})));
   return [header(t('updates')),
     h('div', {class: 'stack'}, product('app'), product('game'),
-      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('plan_title'))), h('div', {class: 'pad stack', style: {gap: '12px'}}, h('div', {class: 'soft'}, t('plan_help')), planRow('app'), planRow('game'), h('div', {class: 'soft hint'}, t('plan_zone', u.now, u.zone)))),
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('plan_title'))), h('div', {class: 'pad stack', style: {gap: '12px'}}, h('div', {class: 'soft'}, t('plan_help')), planRow('app'), planRow('game'), planRow('mods'), h('div', {class: 'soft hint'}, t('plan_zone', u.now, u.zone)))),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('upd_source'))), form))];
 };

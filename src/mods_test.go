@@ -131,12 +131,21 @@ func TestActiveMods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
+	// OpenTTD 15 has IDs in the other order.
+	old := bytes.Clone(b)
+	copy(old[bytes.Index(old, []byte("1TST")):], "TST1")
+	copy(old[bytes.Index(old, []byte("Unnamed"))+8:], "15.3")
 	go func() {
-		if c, err := l.Accept(); err == nil {
-			c.Write(b)
-			io.Copy(io.Discard, c)
+		for _, x := range [][]byte{b, old} {
+			if c, err := l.Accept(); err == nil {
+				defer c.Close()
+				c.Write(x)
+			}
 		}
 	}()
+	if m, err := activeMods(context.Background(), l.Addr().String()); err != nil || m[0].ID != "54535431" {
+		t.Fatal(m, err)
+	}
 	m, err := activeMods(context.Background(), l.Addr().String())
 	if err != nil || len(m) != 1 || m[0].key() != "54535431|907FD00CCC567BB8EDA5F5A9DE4EB3B9" || m[0].Name != "Test Bus Set" {
 		t.Fatal(m, err)

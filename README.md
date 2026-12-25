@@ -209,15 +209,24 @@ just before the button Pause game stops the game, so it can have a style too.
 
 Mods are NewGRF files: vehicles, industries, houses, rails and other things added to the game. The page has four parts:
 
-* **New maps**: mods of every map made with the button New map, their order and the settings of each of them.
-  The list is tried on a small map in a separate copy of the game when it is saved.
+* **Installed**: files in `newgrf/` and `content_download/newgrf/` of the game. Switches say whether a mod is used by new
+  maps and by the running game, and each mod has its settings there. Own `.grf`, `.tar` and `.zip` files can be uploaded.
+  A mod that the running game uses cannot be deleted.
+* **Catalogue**: BaNaNaS, the official catalogue of OpenTTD, in categories and only with mods for the version of the
+  server. Install downloads a mod with everything it needs and switches it on. The server needs access to
+  `content.openttd.org`, port 3978.
+* **New maps**: the order of mods for every map made with the button New map. The list is tried on a small map in a
+  separate copy of the game when it is saved.
 * **Running game** (experimental): OpenTTD cannot change mods while it runs. The game is therefore paused and saved, a
   separate copy of OpenTTD changes the mods and tries the result, and the server loads it. Players are disconnected
   for a while. If the server does not keep the changed game running, the previous one is loaded again. It also stays
   among the saved games as `before-mods`. This needs a server with the same version of OpenTTD as this package.
-* **On the server**: files in `newgrf/` and `content_download/newgrf/` of the game. Own `.grf`, `.tar` and `.zip` files
-  can be uploaded. A file that the running game or new maps use cannot be deleted.
-* **Catalogue**: BaNaNaS, the official catalogue of OpenTTD. The server needs access to `content.openttd.org`, port 3978.
+
+The catalogue has no pictures of mods. The server draws them from the mods and keeps them in `/var/lib/OpenTTDAdmin/mods`.
+Mods over 3 MB are downloaded for this only when their details are opened.
+
+New versions of mods are found with **Check for updates**, or regularly by the plan on the page Updates. An update keeps
+the settings of the mod. The old file stays on the server, because older saved games may need it.
 
 Every player needs the same mods. The game offers to download the ones from the catalogue when connecting. Other files
 have to be given to the players in another way, and they are marked. The live game on the web gets all of them from the server.

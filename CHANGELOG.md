@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.0 (2026-12-25)
+
+* New look of the catalogue of mods: categories, countries, popular mods first, obsolete ones hidden, details of each mod
+* Pictures of mods. The official catalogue has none, so they are drawn on the server from the mods themselves
+* Installing a mod also switches it on, for new maps and, if chosen, in the running game (experimental)
+* New page Installed: switch each mod on and off, for new maps and in the running game, change its settings, delete it.
+  Settings of a mod that is switched off are remembered
+* Updates of mods: a check, updating one or all of them with their settings kept, and a regular check
+* Mods that the catalogue does not offer for the version of the server are marked
+* An upgrade of OpenTTD first shows what the catalogue says about the used mods and the new version. Afterwards it checks
+  that the game still has all of them, otherwise the old version comes back
+* Fix: mods of servers with OpenTTD 15 were read with wrong IDs
+* Fix: the editor of templates showed icons among big letters as empty boxes. The game always showed them well
+
 ## 1.9.0 (2026-12-25)
 
 * New page Mods, a manager of mods (NewGRF): the list for new maps with its order and settings of each mod, files on

@@ -62,31 +62,36 @@ func (s *server) getMods(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		}
 	}
 	g := s.game.snapshot().Game
+	run := []string{} // cheap, unlike getRunningMods
+	if g.Connected {
+		if list, err := activeMods(r.Context(), s.cfg.GameAddr); err == nil {
+			for _, x := range list {
+				run = append(run, x.key())
+			}
+		}
+	}
+	f := s.lastCheck(r.Context(), "mods")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	type row struct {
 		*modFile
-		Official *bool  `json:"official"`
-		Update   uint32 `json:"update,omitempty"` // number of a newer version in the catalogue
-		Newer    string `json:"newer,omitempty"`
+		Official *bool    `json:"official"`
+		Picture  string   `json:"picture"`
+		Kind     string   `json:"kind"`
+		Regions  []string `json:"regions"`
 	}
-	rows, have := []row{}, map[string]bool{}
+	rows := []row{}
 	for _, f := range files {
-		have[f.key()] = true
-	}
-	for _, f := range files {
-		x := row{modFile: f}
+		x := row{modFile: f, Picture: s.pictures.state(f.key())}
+		if i := slices.IndexFunc(m.catalogue, func(c *catalogueItem) bool { return c.ID == f.ID }); i >= 0 {
+			x.Kind, x.Regions = m.catalogue[i].Kind, m.catalogue[i].Regions
+		}
 		if v, ok := m.official[f.key()]; ok {
 			x.Official = &v
 		}
-		for _, c := range m.catalogue {
-			if c.ID == f.ID && !have[c.key()] {
-				x.Update, x.Newer = c.Content, c.Version
-			}
-		}
 		rows = append(rows, x)
 	}
-	reply(w, map[string]any{"files": rows, "next": next, "job": m.job, "load": m.load, "busy": m.busy, "listed": m.listed,
+	reply(w, map[string]any{"files": rows, "next": next, "job": m.job, "load": m.load, "busy": m.busy, "running": run, "found": f, "version": g.Version,
 		"sameVersion": g.Version == clientVersion, "clientVersion": clientVersion})
 	if m.official == nil && !m.asking && len(files) > 0 {
 		m.asking = true
@@ -150,13 +155,13 @@ func (m *mods) list(ctx context.Context, again bool) ([]*catalogueItem, error) {
 	defer m.listing.Unlock()
 	m.mu.Lock()
 	have, at := m.catalogue, m.listed
+	v := m.gameVersion()
+	if m.listedFor != v {
+		have = nil
+	}
 	m.mu.Unlock()
 	if len(have) > 0 && time.Since(at) < time.Hour && !again {
 		return have, nil
-	}
-	v := m.srv.game.snapshot().Game.Version
-	if !gameVersionForm.MatchString(v) {
-		v = clientVersion
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -171,63 +176,14 @@ func (m *mods) list(ctx context.Context, again bool) ([]*catalogueItem, error) {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	m.mu.Lock()
-	m.catalogue, m.listed = list, time.Now().UTC()
+	m.catalogue, m.listed, m.listedFor = list, time.Now().UTC(), v
 	m.mu.Unlock()
 	return list, nil
 }
 
-func (s *server) getModCatalogue(w http.ResponseWriter, r *http.Request, _ *Admin) {
-	q := r.URL.Query()
-	list, err := s.mods.list(r.Context(), q.Get("again") == "1")
-	if err != nil {
-		modFail(w, err)
-		return
-	}
-	files, err := s.mods.scan(r.Context())
-	if err != nil {
-		modFail(w, err)
-		return
-	}
-	words := strings.Fields(strings.ToLower(q.Get("q")))
-	type row struct {
-		*catalogueItem
-		State string `json:"state"`
-	}
-	found := []row{}
-	for _, c := range list {
-		text := strings.ToLower(c.Name + " " + c.Text + " " + strings.Join(c.Tags, " "))
-		if slices.ContainsFunc(words, func(x string) bool { return !strings.Contains(text, x) }) {
-			continue
-		}
-		x := row{c, ""}
-		for _, f := range files {
-			if f.ID == c.ID {
-				if f.MD5 == c.MD5 {
-					x.State = "have"
-					break
-				}
-				x.State = "update"
-			}
-		}
-		found = append(found, x)
-	}
-	if len(words) > 0 { // names first
-		rank := func(x row) int {
-			n := strings.ToLower(x.Name)
-			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(n, w) }) {
-				return 1
-			}
-			return 0
-		}
-		slices.SortStableFunc(found, func(a, b row) int { return rank(a) - rank(b) })
-	}
-	from, _ := strconv.Atoi(q.Get("from"))
-	from = max(0, min(from, len(found)))
-	reply(w, map[string]any{"total": len(found), "all": len(list), "items": found[from:min(len(found), from+30)]})
-}
-
 // download gets items of the catalogue with everything they need.
-func (m *mods) download(ids []uint32) {
+// It can also switch them on, for new maps and in the running game.
+func (m *mods) download(ids []uint32, use modUse) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	state := func(change func(*modLoad)) {
@@ -238,6 +194,7 @@ func (m *mods) download(ids []uint32) {
 		m.mu.Unlock()
 		m.srv.hub.broadcast("mods", nil)
 	}
+	var got, needs []gameMod // what was asked for and what it needs
 	err := func() error {
 		dir := m.dirs()[1]
 		if err := os.MkdirAll(dir, 0755); err != nil {
@@ -262,6 +219,14 @@ func (m *mods) download(ids []uint32) {
 					continue
 				}
 				seen[i.Content] = true
+				if i.kind == contentNewGRF {
+					g := gameMod{ID: i.ID, MD5: i.MD5, Name: i.Name}
+					if slices.Contains(ids, i.Content) {
+						got = append(got, g)
+					} else {
+						needs = append([]gameMod{g}, needs...)
+					}
+				}
 				if i.kind == contentNewGRF && !slices.ContainsFunc(files, func(f *modFile) bool { return f.key() == i.key() }) {
 					todo = append(todo, i)
 				}
@@ -282,24 +247,90 @@ func (m *mods) download(ids []uint32) {
 			}
 		}
 		state(func(l *modLoad) { l.Done, l.Whole = len(todo), len(todo) })
-		_, err = m.scan(ctx)
-		return err
+		if _, err = m.scan(ctx); err != nil {
+			return err
+		}
+		if use.New {
+			list, _, err := m.wanted()
+			if err != nil {
+				return err
+			}
+			if list, changed := useMods(list, got, needs, use.Replace); changed {
+				_, res, err := m.setNext(ctx, list)
+				if err != nil {
+					return err
+				}
+				for _, x := range res.Mods {
+					if x.Bad && slices.ContainsFunc(got, func(g gameMod) bool { return g.ID == x.ID }) {
+						return detailError{"mods_off", x.Name + ": " + strings.Join(x.Errors, " ")}
+					}
+				}
+			}
+		}
+		return nil
 	}()
 	if err != nil {
 		log.Printf("mods: download: %v", err)
 	}
+	var run []gameMod
+	change := false
+	if err == nil && use.Run {
+		var now *modResult
+		if now, err = m.current(ctx); err == nil {
+			run, change = useMods(now.Mods, got, needs, use.Replace)
+			if run, err = m.known(ctx, run); err != nil {
+				change = false
+			}
+		}
+	}
 	m.mu.Lock()
 	m.busy, m.official = false, nil
 	m.mu.Unlock()
+	if change {
+		err = m.startChange(run)
+	}
 	state(func(l *modLoad) {
 		l.End, l.Time = true, time.Now().UTC()
 		var c codeError
-		if errors.As(err, &c) {
+		var d detailError
+		if errors.As(err, &d) {
+			l.Error, l.Text = d.code, d.detail
+		} else if errors.As(err, &c) {
 			l.Error = string(c)
 		} else if err != nil {
 			l.Error, l.Text = "mods_catalogue", err.Error()
 		}
 	})
+}
+
+// modUse says what to do with downloaded mods.
+type modUse struct {
+	New, Run bool
+	Replace  bool // only instead of another version that is switched on
+}
+
+func (m *mods) startChange(list []gameMod) error {
+	g := m.srv.game.snapshot().Game
+	if !g.Connected {
+		return errOffline
+	}
+	if g.Version != clientVersion {
+		return detailError{"mods_version", clientVersion}
+	}
+	if !m.begin() {
+		return codeError("mods_busy")
+	}
+	unlock, ok := lockGame(m.srv.cfg) // against an upgrade or a restore of the game
+	if !ok {
+		m.end()
+		return codeError("mods_busy")
+	}
+	m.step("save")
+	go func() {
+		defer unlock()
+		m.change(context.Background(), list)
+	}()
+	return nil
 }
 
 func (s *server) postMods(w http.ResponseWriter, r *http.Request, a *Admin) {
@@ -308,6 +339,8 @@ func (s *server) postMods(w http.ResponseWriter, r *http.Request, a *Admin) {
 		Mods   []gameMod
 		IDs    []uint32
 		Key    string
+		Use    modUse
+		Off    bool
 	}
 	if !sameOrigin(r) {
 		fail(w, http.StatusForbidden, "bad_origin")
@@ -320,54 +353,25 @@ func (s *server) postMods(w http.ResponseWriter, r *http.Request, a *Admin) {
 	m := &s.mods
 	switch in.Action {
 	case "next":
-		list, err := m.known(r.Context(), in.Mods)
+		list, res, err := m.setNext(r.Context(), in.Mods)
 		if err != nil {
 			modFail(w, err)
-			return
-		}
-		res, err := m.try(r.Context(), list)
-		if err != nil {
-			modFail(w, err)
-			return
-		}
-		b, _ := json.Marshal(list)
-		if err := s.db.setOption(modsOption, string(b)); err != nil {
-			oops(w, err)
 			return
 		}
 		s.log(a, "mods_next", "%s", modNames(list))
+		s.hub.broadcast("mods", nil)
 		reply(w, map[string]any{"ok": true, "result": res.Mods})
 	case "change":
-		g := s.game.snapshot().Game
-		if !g.Connected {
-			fail(w, http.StatusServiceUnavailable, "offline")
-			return
-		}
-		if g.Version != clientVersion {
-			failDetail(w, http.StatusConflict, "mods_version", clientVersion)
-			return
-		}
 		list, err := m.known(r.Context(), in.Mods)
+		if err == nil {
+			err = m.startChange(list)
+		}
 		if err != nil {
 			modFail(w, err)
 			return
 		}
-		if !m.begin() {
-			fail(w, http.StatusConflict, "mods_busy")
-			return
-		}
-		unlock, ok := lockGame(s.cfg) // against an upgrade or a restore of the game
-		if !ok {
-			m.end()
-			fail(w, http.StatusConflict, "mods_busy")
-			return
-		}
+		m.remember(list)
 		s.log(a, "mods_change", "%s", modNames(list))
-		m.step("save")
-		go func() {
-			defer unlock()
-			m.change(context.Background(), list)
-		}()
 		reply(w, map[string]bool{"ok": true})
 	case "download":
 		if len(in.IDs) == 0 || len(in.IDs) > 100 {
@@ -382,10 +386,10 @@ func (s *server) postMods(w http.ResponseWriter, r *http.Request, a *Admin) {
 		m.load = &modLoad{Whole: len(in.IDs)}
 		m.mu.Unlock()
 		s.log(a, "mods_download", "%d", len(in.IDs))
-		go m.download(in.IDs)
+		go m.download(in.IDs, in.Use)
 		reply(w, map[string]bool{"ok": true})
 	case "delete":
-		if err := m.delete(r.Context(), in.Key); err != nil {
+		if err := m.delete(r.Context(), in.Key, in.Off); err != nil {
 			modFail(w, err)
 			return
 		}
@@ -409,7 +413,7 @@ func modNames(list []gameMod) string {
 }
 
 // delete removes a file unless a list needs something in it.
-func (m *mods) delete(ctx context.Context, key string) error {
+func (m *mods) delete(ctx context.Context, key string, off bool) error {
 	if !m.begin() {
 		return codeError("mods_busy")
 	}
@@ -427,9 +431,6 @@ func (m *mods) delete(ctx context.Context, key string) error {
 		return err
 	}
 	used := map[string]bool{}
-	for _, x := range next {
-		used[x.key()] = true
-	}
 	if m.srv.game.snapshot().Game.Connected {
 		run, err := activeMods(ctx, m.srv.cfg.GameAddr)
 		if err != nil {
@@ -439,9 +440,19 @@ func (m *mods) delete(ctx context.Context, key string) error {
 			used[x.key()] = true
 		}
 	}
+	left := next
 	for _, f := range files {
-		if f.Path == files[i].Path && used[f.key()] {
+		if f.Path != files[i].Path {
+			continue
+		}
+		left = slices.DeleteFunc(slices.Clone(left), func(g gameMod) bool { return g.key() == f.key() })
+		if used[f.key()] || !off && len(left) < len(next) {
 			return detailError{"mods_used", f.Name}
+		}
+	}
+	if len(left) < len(next) {
+		if _, _, err := m.setNext(ctx, left); err != nil {
+			return err
 		}
 	}
 	if err := os.Remove(files[i].Path); err != nil {

@@ -33,6 +33,7 @@ const (
 	maxMods    = 255                 // limit of the game
 	modsOption = "mods_new"          // mods of new maps
 	modsPaused = "mods_paused"       // the game waits for a change of its mods
+	modParams  = "mods_params"       // settings of mods that are switched off
 	modUpload  = 250 << 20
 )
 
@@ -74,11 +75,12 @@ type gameMod struct {
 func (m *gameMod) key() string { return m.ID + "|" + m.MD5 }
 
 type modResult struct {
-	Error  string                    `json:"error"`
-	Detail string                    `json:"detail"`
-	Files  []*modFile                `json:"files"`
-	Mods   []gameMod                 `json:"mods"`
-	Uses   map[string]map[string]int `json:"uses"`
+	Error    string                    `json:"error"`
+	Detail   string                    `json:"detail"`
+	Files    []*modFile                `json:"files"`
+	Mods     []gameMod                 `json:"mods"`
+	Uses     map[string]map[string]int `json:"uses"`
+	Pictures int                       `json:"pictures"`
 }
 
 type modJob struct {
@@ -105,6 +107,7 @@ type mods struct {
 	listing   sync.Mutex
 	catalogue []*catalogueItem
 	listed    time.Time
+	listedFor string // version of the game
 
 	asking bool
 	load   *modLoad
@@ -132,7 +135,7 @@ func isDir(p string) bool {
 	return err == nil && i.IsDir()
 }
 
-// tool runs one job of renderer/modtool.cpp.
+// tool runs one job of renderer/modtool.cpp with the mods of the server.
 func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult, error) {
 	cfg := m.srv.cfg
 	dir, err := os.MkdirTemp("", "openttdadmin-mods-")
@@ -140,12 +143,27 @@ func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult,
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	os.WriteFile(filepath.Join(dir, "openttd.cfg"), []byte("[misc]\ngraphicsset = OpenGFX\nlanguage = english.lng\n[gui]\nautosave_on_exit = false\n"), 0600)
 	linkContent(cfg, dir, "ai", "game") // scripts keep their data in the saved game
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
+	res, err := runModTool(ctx, cfg, dir, "8bpp-optimized", job, env...)
+	if res != nil {
+		for _, f := range res.Files {
+			if r, err := filepath.Rel(dir, f.Path); err == nil && filepath.IsLocal(r) {
+				f.Path = filepath.Join(cfg.OpenTTDDir, r)
+			}
+		}
+	}
+	return res, err
+}
+
+// runModTool starts a separate copy of the game that sees only the mods in dir.
+func runModTool(ctx context.Context, cfg *Config, dir, blitter, job string, env ...string) (*modResult, error) {
+	if err := os.WriteFile(filepath.Join(dir, "openttd.cfg"), []byte("[misc]\ngraphicsset = OpenGFX\nlanguage = english.lng\n[gui]\nautosave_on_exit = false\n"), 0600); err != nil {
+		return nil, err
+	}
 	c := exec.CommandContext(ctx, filepath.Join(cfg.Renderer, "openttd"), "-c", filepath.Join(dir, "openttd.cfg"), "-x", "-X",
-		"-v", "null", "-s", "null", "-m", "null", "-b", "8bpp-optimized", "-I", "OpenGFX")
+		"-v", "null", "-s", "null", "-m", "null", "-b", blitter, "-I", "OpenGFX")
 	c.Dir = cfg.OpenTTDDir
 	c.Env = append(os.Environ(), "HOME="+dir, "OPENTTD_MOD_JOB="+job)
 	c.Env = append(c.Env, env...)
@@ -155,7 +173,7 @@ func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult,
 		return nil, err
 	}
 	syscall.Setpriority(syscall.PRIO_PROCESS, c.Process.Pid, 10)
-	err = c.Wait()
+	err := c.Wait()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -165,11 +183,6 @@ func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult,
 		text := strings.TrimSpace(msg.String())
 		log.Printf("mods: %s ended: %v %s", job, err, text)
 		return nil, detailError{"mods_crash", text[max(0, len(text)-600):]}
-	}
-	for _, f := range res.Files {
-		if r, err := filepath.Rel(dir, f.Path); err == nil && filepath.IsLocal(r) {
-			f.Path = filepath.Join(cfg.OpenTTDDir, r)
-		}
 	}
 	for i := range res.Mods {
 		if res.Mods[i].Params == nil {
@@ -279,6 +292,16 @@ func activeMods(ctx context.Context, addr string) ([]gameMod, error) {
 			out[i] = gameMod{ID: strings.ToUpper(hex.EncodeToString(swapped(r.take(4)))), MD5: strings.ToUpper(hex.EncodeToString(r.take(16))), Params: []uint32{}}
 			if named {
 				out[i].Name = r.str()
+			}
+		}
+		r.take(4 + 4 + 3) // dates and numbers of companies and clients
+		r.str()           // name of the server
+		if major, _, _ := strings.Cut(r.str(), "."); len(major) < 3 {
+			if n, err := strconv.Atoi(major); err == nil && n < 16 { // older versions send IDs in the order of files
+				for i := range out {
+					id, _ := hex.DecodeString(out[i].ID)
+					out[i].ID = strings.ToUpper(hex.EncodeToString(swapped(id)))
+				}
 			}
 		}
 		if r.bad {
@@ -406,6 +429,8 @@ func (m *mods) known(ctx context.Context, list []gameMod) ([]gameMod, error) {
 	if len(list) > maxMods {
 		return nil, codeError("mods_many")
 	}
+	kept := map[string][]uint32{}
+	m.srv.db.jsonOption(modParams, &kept)
 	out, seen := []gameMod{}, map[string]bool{}
 	for _, w := range list {
 		i := slices.IndexFunc(files, func(f *modFile) bool { return f.key() == strings.ToUpper(w.key()) })
@@ -419,6 +444,9 @@ func (m *mods) known(ctx context.Context, list []gameMod) ([]gameMod, error) {
 		seen[f.ID] = true
 		if len(w.Params) > 128 {
 			return nil, codeError("bad_value")
+		}
+		if w.Params == nil {
+			w.Params = kept[f.ID]
 		}
 		if w.Params == nil {
 			w.Params = f.Params

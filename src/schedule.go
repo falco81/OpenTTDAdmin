@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -26,6 +27,9 @@ type found struct {
 	Detail   string        `json:"detail,omitempty"`
 	Releases []Release     `json:"releases,omitempty"`
 	Games    []GameRelease `json:"games,omitempty"`
+	Mods     []modUpdate   `json:"mods,omitempty"`
+	Unfit    []string      `json:"unfit,omitempty"`
+	For      string        `json:"for,omitempty"` // version of the game that mods were checked for
 	Auto     bool          `json:"auto"`
 }
 
@@ -88,6 +92,15 @@ func (s *server) lastCheck(ctx context.Context, kind string) *found {
 		return nil
 	}
 	f.Releases = newerReleases(f.Releases)
+	if len(f.Mods) > 0 {
+		s.mods.mu.Lock()
+		files := s.mods.files
+		s.mods.mu.Unlock()
+		f.Mods = slices.DeleteFunc(f.Mods, func(u modUpdate) bool {
+			return slices.ContainsFunc(files, func(x *modFile) bool { return x.ID == u.ID && x.MD5 == u.MD5 }) ||
+				files != nil && !slices.ContainsFunc(files, func(x *modFile) bool { return x.ID == u.ID })
+		})
+	}
 	if len(f.Games) > 0 {
 		have, list := s.installed.get(ctx, s.cfg), f.Games
 		f.Games = nil
@@ -108,15 +121,25 @@ func (f *found) versions() (out []string) {
 		for _, g := range f.Games {
 			out = append(out, g.Version)
 		}
+		for _, m := range f.Mods {
+			out = append(out, m.Name+" "+m.Version)
+		}
 	}
 	return out
 }
 
-// check looks for new versions and stores the result. kind is app or game.
+// check looks for new versions and stores the result. kind is app, game or mods.
 func (s *server) check(ctx context.Context, kind string, auto bool) (*found, error) {
 	f := &found{Time: time.Now().UTC(), Auto: auto}
 	var err error
-	if kind == "game" {
+	if kind == "mods" {
+		if f.Mods, f.Unfit, f.For, err = s.mods.checkMods(ctx); err != nil {
+			var d detailError
+			if errors.As(err, &d) {
+				err = &updateError{d.code, d.detail}
+			}
+		}
+	} else if kind == "game" {
 		var g *GameRelease
 		if g, err = latestGame(ctx); err == nil {
 			f.Games = []GameRelease{*g}
@@ -137,7 +160,7 @@ func (s *server) check(ctx context.Context, kind string, auto bool) (*found, err
 			return nil, err
 		}
 		if old := s.lastCheck(ctx, kind); old != nil { // keep what is already known
-			f.Releases, f.Games = old.Releases, old.Games
+			f.Releases, f.Games, f.Mods, f.Unfit = old.Releases, old.Games, old.Mods, old.Unfit
 		}
 		f.Error, f.Detail = u.code, u.detail
 	}
@@ -145,6 +168,9 @@ func (s *server) check(ctx context.Context, kind string, auto bool) (*found, err
 		return nil, e
 	}
 	s.hub.broadcast("updates", nil)
+	if kind == "mods" {
+		s.hub.broadcast("mods", nil)
+	}
 	return s.lastCheck(ctx, kind), err
 }
 
@@ -157,9 +183,11 @@ func (s *server) watchUpdates(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		for _, kind := range []string{"app", "game"} {
+		for _, kind := range []string{"app", "game", "mods"} {
 			before := s.lastCheck(ctx, kind)
-			if !s.db.plan(kind).due(time.Now(), before) {
+			// Another version of the game may need other versions of mods.
+			moved := kind == "mods" && before != nil && before.For != "" && s.game.snapshot().Game.Connected && before.For != s.mods.gameVersion() && time.Since(before.Time) > time.Hour
+			if !moved && !s.db.plan(kind).due(time.Now(), before) {
 				continue
 			}
 			known := map[string]bool{}

@@ -526,6 +526,7 @@ func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
 			"version": have, "stable": gameVersionForm.MatchString(have), "client": clientVersion, "job": s.gameUpdates.status(have),
 			"plan": s.db.plan("game"), "found": s.lastCheck(r.Context(), "game"), "backups": backupDir(s.cfg),
 		},
+		"mods": map[string]any{"plan": s.db.plan("mods"), "found": s.lastCheck(r.Context(), "mods")},
 	})
 }
 
@@ -538,7 +539,7 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	game := in.Kind == "game"
-	if !game {
+	if !game && in.Kind != "mods" {
 		in.Kind = "app"
 	}
 	switch in.Action {

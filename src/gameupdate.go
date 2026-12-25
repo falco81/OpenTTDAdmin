@@ -336,7 +336,8 @@ type gameUpgrade struct {
 	swap    *swap
 	before  GameInfo // the game that has to go on
 	stopped time.Time
-	start   string // the save to go on with, when it is not the one made for an upgrade
+	mods    []gameMod // that the game had before
+	start   string    // the save to go on with, when it is not the one made for an upgrade
 }
 
 func (u *gameUpgrade) saveName() string { return "before-openttd-" + u.job.Version }
@@ -828,6 +829,9 @@ func (u *gameUpgrade) install(ctx context.Context) error {
 		return updateFail("gup_backup", err)
 	}
 	config, err := u.keepConfig()
+	if err == nil {
+		u.mods, err = activeMods(ctx, u.cfg.GameAddr)
+	}
 	if err != nil {
 		return updateFail("gup_backup", err)
 	}
@@ -885,6 +889,15 @@ func (u *gameUpgrade) goOn(ctx context.Context, loads int, v string) error {
 	time.Sleep(5 * time.Second)
 	if n := u.game.snapshot().Game; !n.Connected {
 		return errors.New("the game server ended shortly after its start: " + n.Error)
+	}
+	if len(u.mods) > 0 {
+		now, err := activeMods(ctx, u.cfg.GameAddr)
+		if err != nil {
+			return err
+		}
+		if !slices.EqualFunc(u.mods, now, func(a, b gameMod) bool { return a.key() == b.key() }) {
+			return errors.New("the game lost some of its mods")
+		}
 	}
 	log.Printf("the game goes on with OpenTTD %s at %s", v, i.Date)
 	return nil

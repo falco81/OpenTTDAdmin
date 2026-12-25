@@ -301,7 +301,7 @@ function refreshTop() {
     langSwitch(),
     h('button', {class: 'icon', type: 'button', title: t('theme'), 'aria-label': t('theme'), onclick: toggleTheme}, icon('theme')),
     h('button', {class: 'icon', type: 'button', title: `${t('logout')} (${S.me.name})`, 'aria-label': t('logout'), onclick: async () => { try { await api('logout', {}); } catch (e) { /* the session is dropped anyway */ } closeSocket(); location.reload(); }}, icon('out'))].filter(Boolean));
-  const badge = {chat: S.unread, players: S.clients.length, updates: updatesFound(), backups: S.backups && S.backups.problem ? '!' : 0};
+  const badge = {chat: S.unread, players: S.clients.length, updates: updatesFound(), mods: modUpdatesFound().length, backups: S.backups && S.backups.problem ? '!' : 0};
   $('nav').replaceChildren(...VIEWS.map((v) => h('button', {type: 'button', 'aria-current': S.view === v ? 'page' : null, onclick: () => go(v)}, icon(v), t(v), badge[v] ? h('span', {class: 'badge'}, badge[v]) : null)));
 }
 const PAGES = {};

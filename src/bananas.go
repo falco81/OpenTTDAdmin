@@ -40,7 +40,11 @@ type catalogueItem struct {
 	MD5     string   `json:"md5"`
 	Needs   []uint32 `json:"-"`
 	Tags    []string `json:"tags"`
+	Kind    string   `json:"kind"`
+	Regions []string `json:"regions"`
+	Old     bool     `json:"old"`
 	kind    int
+	rank    int // place among well-known mods
 }
 
 func (c *catalogueItem) key() string { return c.ID + "|" + c.MD5 }
@@ -111,6 +115,7 @@ func readItem(r *reader) (*catalogueItem, error) {
 	if r.bad {
 		return nil, errContent
 	}
+	c.sortOut()
 	return c, nil
 }
 

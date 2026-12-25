@@ -12,6 +12,7 @@
 #include "fileio_func.h"
 #include "fios.h"
 #include "gamelog.h"
+#include "gfx_func.h"
 #include "gfxinit.h"
 #include "house.h"
 #include "industry.h"
@@ -35,10 +36,18 @@
 #include "town_map.h"
 #include "vehicle_base.h"
 #include "engine_base.h"
+#include "engine_gui.h"
+#include "vehicle_func.h"
+#include "spritecache.h"
+#include "blitter/factory.hpp"
+#include "zoom_func.h"
 #include "genworld.h"
 #include "3rdparty/nlohmann/json.hpp"
 #include "table/strings.h"
 
+#include <png.h>
+
+#include <algorithm>
 #include <fstream>
 #include <map>
 #include <unistd.h>
@@ -221,6 +230,194 @@ static json Uses()
  * scan: describe all files. read SAVE: list of a game. new LIST CLIMATE: try the list on a small new map.
  * change SAVE LIST OUT: write the game with another list. test SAVE: load and run a game.
  */
+/* ---- pictures of what is in a mod ---- */
+
+/** Something to draw: a vehicle as in the list for buying, or a sprite. */
+struct Drawable {
+	EngineID engine = EngineID::Invalid();
+	SpriteID sprite = 0;
+	Rect box{}; ///< Used part of the canvas after the first try, relative to the origin.
+	int Width() const { return this->box.right - this->box.left + 1; }
+	int Height() const { return this->box.bottom - this->box.top + 1; }
+};
+
+static constexpr int SCRATCH = 1024; ///< Size of the canvas for measuring.
+
+template <typename F>
+static void DrawOn(std::vector<uint32_t> &buf, int width, int height, F draw)
+{
+	DrawPixelInfo dpi{.dst_ptr = buf.data(), .left = 0, .top = 0, .width = width, .height = height, .pitch = width, .zoom = ZoomLevel::Min};
+	AutoRestoreBackup screen_backup(_screen, dpi);
+	AutoRestoreBackup anim_backup(_screen_disable_anim, true);
+	AutoRestoreBackup dpi_backup(_cur_dpi, &dpi);
+	draw();
+}
+
+static void DrawIt(const Drawable &d, int x, int y)
+{
+	if (d.engine != EngineID::Invalid()) {
+		DrawVehicleEngine(x - SCRATCH / 2, x + SCRATCH / 2, x, y, d.engine, GetEnginePalette(d.engine, CompanyID::Begin()), EngineImageType::Purchase);
+	} else {
+		DrawSprite(d.sprite, PAL_NONE, x, y);
+	}
+}
+
+/** Find out which pixels a thing covers. Returns false if there is nothing to see. */
+static bool Measure(Drawable &d)
+{
+	static std::vector<uint32_t> buf;
+	buf.assign(static_cast<size_t>(SCRATCH) * SCRATCH, 0);
+	DrawOn(buf, SCRATCH, SCRATCH, [&]() { DrawIt(d, SCRATCH / 2, SCRATCH / 2); });
+	int l = SCRATCH, t = SCRATCH, r = -1, b = -1;
+	for (int y = 0; y < SCRATCH; y++) {
+		for (int x = 0; x < SCRATCH; x++) {
+			if (buf[static_cast<size_t>(y) * SCRATCH + x] >> 24 == 0) continue;
+			l = std::min(l, x); r = std::max(r, x); t = std::min(t, y); b = std::max(b, y);
+		}
+	}
+	if (r < 0) return false;
+	d.box = {l - SCRATCH / 2, t - SCRATCH / 2, r - SCRATCH / 2, b - SCRATCH / 2};
+	return d.Width() >= 8 && d.Height() >= 8;
+}
+
+static bool WritePng(const std::string &path, const std::vector<uint32_t> &buf, int width, int height)
+{
+	FILE *f = fopen(path.c_str(), "wb");
+	if (f == nullptr) return false;
+	png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+	png_infop info = png_create_info_struct(png);
+	if (setjmp(png_jmpbuf(png))) {
+		png_destroy_write_struct(&png, &info);
+		fclose(f);
+		return false;
+	}
+	png_init_io(png, f);
+	png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+	png_write_info(png, info);
+	png_set_bgr(png);
+	for (int y = 0; y < height; y++) png_write_row(png, reinterpret_cast<png_const_bytep>(buf.data() + static_cast<size_t>(y) * width));
+	png_write_end(png, info);
+	png_destroy_write_struct(&png, &info);
+	return fclose(f) == 0;
+}
+
+/** Take some of the things, spread over the whole mod. */
+static std::vector<Drawable> Spread(const std::vector<Drawable> &all, size_t count)
+{
+	if (all.size() <= count) return all;
+	std::vector<Drawable> out;
+	for (size_t i = 0; i < count; i++) {
+		size_t from = i * all.size() / count, to = (i + 1) * all.size() / count;
+		out.push_back(*std::max_element(all.begin() + from, all.begin() + to, [](const Drawable &a, const Drawable &b) { return a.Width() * a.Height() < b.Width() * b.Height(); }));
+	}
+	return out;
+}
+
+/** Put things into centred rows. Leaves out what does not fit and returns how many are there. */
+static size_t Collage(const std::vector<Drawable> &list, int width, int height, const std::string &path)
+{
+	constexpr int GAP = 14;
+	struct Row { std::vector<const Drawable *> items; int width = 0; int height = 0; };
+	std::vector<Row> rows;
+	int used = 0;
+	size_t count = 0;
+	for (const Drawable &d : list) {
+		if (d.Width() > width - 2 * GAP || d.Height() > height - 2 * GAP) continue;
+		bool fits = !rows.empty() && rows.back().width + GAP + d.Width() <= width - 2 * GAP;
+		int grow = fits ? std::max(0, d.Height() - rows.back().height) : d.Height() + GAP;
+		if (used + grow > height - GAP) continue;
+		if (!fits) rows.emplace_back();
+		Row &row = rows.back();
+		row.width += d.Width() + (row.items.empty() ? 0 : GAP);
+		row.height = std::max(row.height, d.Height());
+		row.items.push_back(&d);
+		used += grow;
+		count++;
+	}
+	if (count == 0) return 0;
+	std::vector<uint32_t> buf(static_cast<size_t>(width) * height, 0);
+	DrawOn(buf, width, height, [&]() {
+		int space = (height - used + GAP) / static_cast<int>(rows.size() + 1), y = space;
+		for (const Row &row : rows) {
+			int x = (width - row.width) / 2;
+			for (const Drawable *d : row.items) {
+				DrawIt(*d, x - d->box.left, y + row.height - d->Height() - d->box.top);
+				x += d->Width() + GAP;
+			}
+			y += row.height + space + (rows.size() > 1 ? 0 : GAP);
+		}
+	});
+	/* Only the used part, so that the web page can make a few small things larger. */
+	int l = width, t = height, right = -1, b = -1;
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			if (buf[static_cast<size_t>(y) * width + x] >> 24 == 0) continue;
+			l = std::min(l, x); right = std::max(right, x); t = std::min(t, y); b = std::max(b, y);
+		}
+	}
+	if (right < 0) return 0;
+	int w = right - l + 1, h = b - t + 1;
+	std::vector<uint32_t> cut(static_cast<size_t>(w) * h);
+	for (int y = 0; y < h; y++) std::copy_n(buf.begin() + static_cast<size_t>(y + t) * width + l, w, cut.begin() + static_cast<size_t>(y) * w);
+	return WritePng(path, cut, w, h) ? count : 0;
+}
+
+/** Everything in a mod that can be drawn in the current landscape. */
+static std::vector<Drawable> FindDrawables(const GRFConfig &c)
+{
+	std::vector<Drawable> out;
+	for (const Engine *e : Engine::Iterate()) {
+		if (e->GetGRFID() != c.ident.grfid || !e->IsEnabled()) continue;
+		Drawable d{.engine = e->index};
+		if (Measure(d)) out.push_back(d);
+		if (out.size() >= 400) break;
+	}
+	if (out.size() >= 2) return out;
+	out.clear();
+	std::vector<SpriteID> sprites;
+	for (SpriteID i = 0; i < GetMaxSpriteID(); i++) {
+		if (!SpriteExists(i) || GetSpriteType(i) != SpriteType::Normal) continue;
+		const SpriteFile *f = GetOriginFile(i);
+		if (f == nullptr || !f->GetFilename().ends_with(c.filename)) continue;
+		sprites.push_back(i);
+	}
+	/* Decoding all of a large mod would take long. */
+	size_t step = std::max<size_t>(1, sprites.size() / 600);
+	for (size_t i = 0; i < sprites.size(); i += step) {
+		Drawable d{.sprite = sprites[i]};
+		if (Measure(d) && d.Width() >= 40 && d.Height() >= 24) out.push_back(d);
+	}
+	return out;
+}
+
+/** Draw a small and a large picture of a mod in the landscape where most of it can be seen. */
+[[noreturn]] static void Preview(const std::string &path, const char *list)
+{
+	_networking = _network_server = _network_dedicated = false;
+	for (int climate = 0; climate < 4; climate++) {
+		_grfconfig_newgame = ReadList(list);
+		if (_grfconfig_newgame.size() != 1) Fail("list");
+		_settings_newgame.game_creation.landscape = static_cast<LandscapeType>(climate);
+		_settings_newgame.game_creation.map_x = _settings_newgame.game_creation.map_y = 6;
+		_settings_newgame.game_creation.generation_seed = 1;
+		_settings_game = _settings_newgame;
+		ResetGRFConfig(true);
+		_game_mode = GameMode::Normal;
+		GenerateWorldSetCallback(nullptr);
+		GenerateWorld(GWM_EMPTY, 1 << 6, 1 << 6, false);
+		if (_grfconfig.empty() || _grfconfig.front()->status == GRFStatus::Disabled) continue;
+		_gui_scale = 200;
+		_gui_zoom = ZoomLevel::In2x;
+		std::vector<Drawable> all = FindDrawables(*_grfconfig.front());
+		if (all.empty()) continue;
+		size_t small = Collage(Spread(all, all.front().sprite == 0 ? 12 : 7), all.front().sprite == 0 ? 480 : 640, all.front().sprite == 0 ? 270 : 360, path + "-s.png");
+		size_t large = Collage(Spread(all, 40), 1280, 800, path + "-l.png");
+		if (small == 0 || large == 0) continue;
+		Finish({{"pictures", large}});
+	}
+	Finish({{"pictures", 0}});
+}
+
 void RunModTool(const std::string &job)
 {
 	auto arg = [](const char *name) { const char *v = getenv(name); return v == nullptr ? "" : v; };
@@ -236,6 +433,7 @@ void RunModTool(const std::string &job)
 		LoadGame(save);
 		Finish({{"mods", List(_grfconfig)}, {"uses", Uses()}});
 	}
+	if (job == "preview") Preview(arg("OPENTTD_MOD_OUT"), arg("OPENTTD_MOD_LIST"));
 	if (job == "new") {
 		_grfconfig_newgame = ReadList(arg("OPENTTD_MOD_LIST"));
 		_settings_newgame.game_creation.landscape = static_cast<LandscapeType>(std::clamp(arg("OPENTTD_MOD_CLIMATE")[0] - '0', 0, 3));

@@ -41,6 +41,7 @@ type server struct {
 	backups     backups
 	messages    messages
 	mods        mods
+	pictures    pictures
 	quit        func() // ends the service, systemd starts it again
 }
 
@@ -136,6 +137,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/mods/running", s.auth(s.getRunningMods))
 	m.HandleFunc("GET /api/mods/catalogue", s.auth(s.getModCatalogue))
 	m.HandleFunc("PUT /api/mods/file", s.auth(s.uploadMod))
+	m.HandleFunc("GET /api/mods/picture", s.auth(s.getModPicture))
+	m.HandleFunc("GET /api/mods/compat", s.auth(s.getModCompat))
 	m.HandleFunc("GET /api/mods/client", s.auth(s.getClientMods))
 	m.HandleFunc("GET /api/mods/client/file", s.auth(s.getClientMod))
 	m.HandleFunc("GET /api/messages", s.auth(s.getMessages))
