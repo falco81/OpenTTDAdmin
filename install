@@ -10,6 +10,7 @@ state=$etc/install.conf
 config=$etc/config.json
 unit=/etc/systemd/system/openttdadmin.service
 update_unit=/etc/systemd/system/openttdadmin-update@.service
+game_unit=/etc/systemd/system/openttdadmin-game-update@.service
 rules=/etc/polkit-1/rules.d/50-OpenTTDAdmin.rules
 site=/etc/nginx/conf.d/OpenTTDAdmin.conf
 data=/var/lib/OpenTTDAdmin
@@ -38,6 +39,7 @@ Installed files:
   $site
   $unit
   $update_unit
+  $game_unit
   $data
 
 The signature of the release is checked by updates from the web interface only, never by
@@ -237,6 +239,7 @@ setup_system_files() {
     install -d -m 0755 "$data"
     fill openttdadmin.service.in | put "$unit"
     fill openttdadmin-update.service.in | put "$update_unit"
+    fill openttdadmin-game-update.service.in | put "$game_unit"
     fill polkit.rules.in | put "$rules"
     fill nginx.conf.in | put "$site"
     if command -v getenforce >/dev/null && [ "$(getenforce)" != Disabled ]; then
@@ -357,7 +360,7 @@ save_previous() {
     ( umask 077; db_run mariadb-dump --single-transaction --no-tablespaces "$(db_value name)" > "$backup/database.sql" ) ||
         die "the database could not be backed up, nothing was changed"
     local file files=()
-    for file in "$unit" "$update_unit" "$rules" "$site" "$etc"/.generated-* "$openttd_dir/game/OpenTTDAdmin"; do
+    for file in "$unit" "$update_unit" "$game_unit" "$rules" "$site" "$etc"/.generated-* "$openttd_dir/game/OpenTTDAdmin"; do
         [ ! -e "$file" ] || files+=("$file")
     done
     tar -C / -cf "$backup/files.tar" "${files[@]#/}"

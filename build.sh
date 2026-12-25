@@ -31,6 +31,7 @@ for f in openttd baseset/opengfx.obg baseset/openttd.grf lang/english.lng; do
     [ -f "renderer/dist/$f" ] || { echo "renderer/dist/$f is missing, build the map renderer first (see renderer/README.md)" >&2; exit 1; }
 done
 bash -n install
+[ "$(sed -n 's/^client_version=//p' install)" = "$(sed -n 's/.*clientVersion *= "\(.*\)".*/\1/p' src/gameupdate.go)" ] || { echo "install and src/gameupdate.go name different client versions" >&2; exit 1; }
 ( cd src && go vet . && go test . )
 rm -rf ./dist/stage
 stage="dist/stage/$name"

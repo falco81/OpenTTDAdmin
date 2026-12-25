@@ -148,7 +148,9 @@ type Game struct {
 }
 
 func newGame(addr string, password func() (string, error), hub *Hub) *Game {
-	return &Game{addr: addr, password: password, hub: hub, clients: map[uint32]*Client{}, companies: map[int]*Company{}, scriptJobs: map[int]*scriptJob{}}
+	return &Game{addr: addr, password: password, hub: hub,
+		onChat: func(ChatMessage) {}, onClient: func(Client) {}, onClosed: func(int, string) {}, isOpen: func(int, string) bool { return false },
+		clients: map[uint32]*Client{}, companies: map[int]*Company{}, scriptJobs: map[int]*scriptJob{}}
 }
 
 type reader struct {

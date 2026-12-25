@@ -212,6 +212,7 @@ function openSocket() {
   };
 }
 const EVENTS = {
+  updates() { loadUpdate().then(() => { if (S.view === 'updates') refreshView(); }).catch(() => {}); },
   state(d) {
     const was = S.game.connected, editing = S.game.script;
     S.game = d.game; S.clients = d.clients; S.companies = d.companies;
@@ -280,7 +281,7 @@ function refreshTop() {
   const top = $('top');
   if (!top) return;
   const g = S.game, state = !S.online || !g.connected ? ['off', 'offline'] : g.paused ? ['paused', 'paused'] : ['', 'running'];
-  const key = JSON.stringify([LANG, state, g.server, S.view, S.unread, S.clients.length]);
+  const key = JSON.stringify([LANG, state, g.server, S.view, S.unread, S.clients.length, updatesFound()]);
   if (key === topKey && top.firstChild) { $('clock').textContent = gameDate(g.date); return; }
   topKey = key;
   top.replaceChildren(...[
@@ -293,7 +294,7 @@ function refreshTop() {
     langSwitch(),
     h('button', {class: 'icon', type: 'button', title: t('theme'), 'aria-label': t('theme'), onclick: toggleTheme}, icon('theme')),
     h('button', {class: 'icon', type: 'button', title: `${t('logout')} (${S.me.name})`, 'aria-label': t('logout'), onclick: async () => { try { await api('logout', {}); } catch (e) { /* the session is dropped anyway */ } closeSocket(); location.reload(); }}, icon('out'))].filter(Boolean));
-  const badge = {chat: S.unread, players: S.clients.length};
+  const badge = {chat: S.unread, players: S.clients.length, updates: updatesFound()};
   $('nav').replaceChildren(...VIEWS.map((v) => h('button', {type: 'button', 'aria-current': S.view === v ? 'page' : null, onclick: () => go(v)}, icon(v), t(v), badge[v] ? h('span', {class: 'badge'}, badge[v]) : null)));
 }
 const PAGES = {};

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 (2026-12-25)
+
+* The OpenTTD server can be upgraded from the page Updates. The running game and the configuration are backed up
+  first, then the new version goes on with the same game. If anything fails, the previous version comes back
+* Regular checks for new versions of OpenTTDAdmin and of OpenTTD, every day or every week. They only
+  look and show the number of new versions in the menu, nothing is installed by itself
+
 ## 1.5.0 (2026-12-25)
 
 * New page Status: speed of the game, computing time per tick and what it is spent on, processor and memory

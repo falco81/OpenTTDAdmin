@@ -91,6 +91,9 @@ Commands:
   serve              run the web service
   set-password NAME  create an administrator or reset a password (read from standard input)
   update VERSION     download, verify and install a release (as root, used by the web interface)
+  game-update VERSION
+                     back up the game server and upgrade it to an official OpenTTD release
+                     (as the user of the game server, used by the web interface)
   migrate            create or update the database tables
   version            print the version
 `, version)
@@ -104,6 +107,11 @@ Commands:
 	defer stop()
 	var err error
 	switch flag.Arg(0) {
+	case "game-update":
+		var cfg *Config
+		if cfg, err = loadConfig(*cfgPath); err == nil {
+			err = runGameUpdate(ctx, cfg, flag.Arg(1))
+		}
 	case "serve", "migrate", "set-password", "update":
 		var cfg *Config
 		var db *store
@@ -152,7 +160,7 @@ func setPassword(db *store, name string) error {
 
 func serve(ctx context.Context, cfg *Config, db *store) error {
 	hub := newHub()
-	s := &server{cfg: cfg, db: db, hub: hub, limit: newThrottle()}
+	s := &server{cfg: cfg, db: db, hub: hub, limit: newThrottle(), gameUpdates: updates{game: true}}
 	s.maps.srv = s
 	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
 	s.game.onChat = s.recordChat
@@ -173,6 +181,8 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.background(ctx)
 	go s.watchOpen(ctx)
 	go s.watchStatus(ctx)
+	go s.watchUpdates(ctx)
+	go s.recoverGame()
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

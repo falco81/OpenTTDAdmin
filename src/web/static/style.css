@@ -287,7 +287,8 @@ fieldset.field{border:0;margin:0;padding:0;min-width:0}
 @keyframes turn{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.steps .now .dot::after{animation:none;border-color:var(--amber)}}
 @media (max-width:620px){.steps{grid-auto-flow:row;gap:16px}.steps li{grid-template-columns:36px 1fr;justify-items:start;align-items:center;gap:14px;text-align:left;font-size:15px}.steps li+li::before{top:-14px;left:16px;right:auto;width:4px;height:12px}}
-.notes{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:inherit}
+.plan select,.plan input{width:auto}.plan b{min-width:140px}
+.notes{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:inherit}
 pre.log-tail{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12.5px;max-height:260px;overflow:auto}
 .icon.more svg{stroke-width:3.4}
 @media (max-width:480px){.brand{display:none}.top{gap:4px}.top .seg button{padding:3px 7px}}

@@ -315,6 +315,8 @@ type updateJob struct {
 	Error   string    `json:"error,omitempty"`
 	Detail  string    `json:"detail,omitempty"`
 	Time    time.Time `json:"time"`
+
+	path string
 }
 
 func (j *updateJob) running() bool { return j != nil && j.State != "done" && j.State != "failed" }
@@ -323,20 +325,20 @@ func (j *updateJob) set(state string) {
 	j.State, j.Time = state, time.Now().UTC()
 	log.Printf("update to %s: %s %s", j.Version, state, j.Error)
 	b, _ := json.Marshal(j)
-	err := os.MkdirAll(filepath.Dir(updateState), 0755)
+	err := os.MkdirAll(filepath.Dir(j.path), 0755)
 	if err == nil {
-		err = os.WriteFile(updateState+".new", b, 0644)
+		err = os.WriteFile(j.path+".new", b, 0644)
 	}
 	if err == nil {
-		err = os.Rename(updateState+".new", updateState)
+		err = os.Rename(j.path+".new", j.path)
 	}
 	if err != nil {
 		log.Printf("update state: %v", err)
 	}
 }
 
-func readUpdateJob() *updateJob {
-	b, err := os.ReadFile(updateState)
+func readUpdateJob(path string) *updateJob {
+	b, err := os.ReadFile(path)
 	j := &updateJob{}
 	if err != nil || json.Unmarshal(b, j) != nil {
 		return nil
@@ -360,7 +362,7 @@ func runUpdate(ctx context.Context, db *store, v string) error {
 	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return errors.New("another update is running")
 	}
-	j := &updateJob{Version: v, From: version}
+	j := &updateJob{Version: v, From: version, path: updateState}
 	if err := doUpdate(ctx, db, j); err != nil {
 		var u *updateError
 		if !errors.As(err, &u) {
@@ -453,34 +455,60 @@ func (s *store) updateURL() (string, error) {
 
 // updates remembers a requested update until its unit reports the first progress.
 type updates struct {
+	game bool // of the game server, not of OpenTTDAdmin
+
 	mu      sync.Mutex
 	version string
 	since   time.Time
 }
 
-func updateUnit(v string) string { return "openttdadmin-update@" + v + ".service" }
+func (u *updates) unit(v string) string {
+	if u.game {
+		return "openttdadmin-game-update@" + v + ".service"
+	}
+	return "openttdadmin-update@" + v + ".service"
+}
 
-// updateStatus returns the running or the last update, nil when there was none.
-func (s *server) updateStatus() *updateJob {
-	s.updates.mu.Lock()
-	want, since := s.updates.version, s.updates.since
-	s.updates.mu.Unlock()
-	j := readUpdateJob()
+func (u *updates) read() *updateJob {
+	if u.game {
+		return readUpdateJob(gameUpdateState)
+	}
+	return readUpdateJob(updateState)
+}
+
+// status returns the running or the last update, nil when there was none.
+func (u *updates) status(from string) *updateJob {
+	u.mu.Lock()
+	want, since := u.version, u.since
+	u.mu.Unlock()
+	j := u.read()
 	if want != "" && (j == nil || j.Time.Before(since)) {
-		j = &updateJob{Version: want, From: version, State: "start", Time: since}
+		j = &updateJob{Version: want, From: from, State: "start", Time: since}
 	}
 	if !j.running() || time.Since(j.Time) < 5*time.Second {
 		return j
 	}
 	// The unit may have ended without a word, for example because the computer was switched off.
-	b, _ := exec.Command("systemctl", "show", "-p", "ActiveState", "--value", updateUnit(j.Version)).Output()
+	b, _ := exec.Command("systemctl", "show", "-p", "ActiveState", "--value", u.unit(j.Version)).Output()
 	if st := strings.TrimSpace(string(b)); st == "failed" || st == "inactive" {
-		if n := readUpdateJob(); n != nil && n.Time.After(j.Time) {
+		if n := u.read(); n != nil && n.Time.After(j.Time) {
 			return n
 		}
 		j.State, j.Error = "failed", "update_interrupted"
 	}
 	return j
+}
+
+// start asks systemd to run the update.
+func (u *updates) start(ctx context.Context, v string) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	b, err := exec.CommandContext(ctx, "systemctl", "--no-ask-password", "--no-block", "start", u.unit(v)).CombinedOutput()
+	if err != nil {
+		return updateFail("update_start", errors.New(strings.TrimSpace(string(b))))
+	}
+	u.version, u.since = v, time.Now().UTC()
+	return nil
 }
 
 func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
@@ -489,13 +517,29 @@ func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		oops(w, err)
 		return
 	}
-	reply(w, map[string]any{"version": version, "url": u, "default": defaultUpdateURL, "job": s.updateStatus()})
+	have := s.installed.get(r.Context(), s.cfg)
+	zone, _ := time.Now().Zone()
+	reply(w, map[string]any{
+		"version": version, "url": u, "default": defaultUpdateURL, "job": s.updates.status(version),
+		"plan": s.db.plan("app"), "found": s.lastCheck(r.Context(), "app"), "zone": zone, "now": time.Now().Format("15:04"),
+		"game": map[string]any{
+			"version": have, "stable": gameVersionForm.MatchString(have), "client": clientVersion, "job": s.gameUpdates.status(have),
+			"plan": s.db.plan("game"), "found": s.lastCheck(r.Context(), "game"), "backups": backupDir(s.cfg),
+		},
+	})
 }
 
 func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
-	var in struct{ Action, URL, Version string }
+	var in struct {
+		Action, URL, Version, Kind string
+		Plan                       checkPlan
+	}
 	if !readJSON(w, r, &in) {
 		return
+	}
+	game := in.Kind == "game"
+	if !game {
+		in.Kind = "app"
 	}
 	switch in.Action {
 	case "url":
@@ -508,40 +552,56 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 			oops(w, err)
 			return
 		}
+		s.db.setOption("check_found_app", "") // it came from the old address
 		s.log(a, "update_url", "%s", u)
-	case "check":
-		u, err := s.db.updateURL()
-		if err != nil {
+	case "plan":
+		if !in.Plan.valid() {
+			fail(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		in.Plan.Since = time.Now()
+		if err := s.db.setJSONOption("check_plan_"+in.Kind, in.Plan); err != nil {
 			oops(w, err)
 			return
 		}
-		all, err := fetchReleases(r.Context(), u)
+		s.log(a, "update_plan", "%s: %s %s", map[bool]string{false: "OpenTTDAdmin", true: "OpenTTD"}[game], in.Plan.Every, in.Plan.Time)
+	case "check":
+		f, err := s.check(r.Context(), in.Kind, false)
 		var e *updateError
 		if errors.As(err, &e) {
 			failDetail(w, http.StatusBadGateway, e.code, e.detail)
 			return
 		}
-		reply(w, map[string]any{"releases": newerReleases(all)})
+		if err != nil {
+			oops(w, err)
+			return
+		}
+		reply(w, f)
 		return
 	case "install":
-		if !versionForm.MatchString(in.Version) || !newer(in.Version, version) {
+		have, u, action := version, &s.updates, "update"
+		ok := versionForm.MatchString(in.Version) && newer(in.Version, have)
+		if game {
+			have, u, action = s.installed.get(r.Context(), s.cfg), &s.gameUpdates, "game_update"
+			ok = gameVersionForm.MatchString(in.Version) && newerGame(in.Version, have)
+		}
+		if !ok {
 			fail(w, http.StatusBadRequest, "update_version")
 			return
 		}
-		if s.updateStatus().running() {
+		if s.updates.status(version).running() || s.gameUpdates.status("").running() {
 			fail(w, http.StatusConflict, "update_busy")
 			return
 		}
-		s.log(a, "update", "%s → %s", version, in.Version)
-		s.updates.mu.Lock()
-		s.updates.version, s.updates.since = in.Version, time.Now().UTC()
-		s.updates.mu.Unlock()
-		b, err := exec.CommandContext(r.Context(), "systemctl", "--no-ask-password", "--no-block", "start", updateUnit(in.Version)).CombinedOutput()
-		if err != nil {
-			s.updates.mu.Lock()
-			s.updates.version = ""
-			s.updates.mu.Unlock()
-			failDetail(w, http.StatusInternalServerError, "update_start", strings.TrimSpace(string(b)))
+		if game && !s.game.connected() {
+			fail(w, http.StatusConflict, "gup_offline")
+			return
+		}
+		s.log(a, action, "%s → %s", have, in.Version)
+		err := u.start(r.Context(), in.Version)
+		var e *updateError
+		if errors.As(err, &e) {
+			failDetail(w, http.StatusInternalServerError, e.code, e.detail)
 			return
 		}
 	default:

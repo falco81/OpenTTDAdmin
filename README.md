@@ -72,6 +72,38 @@ always works, also after the release key has been replaced. To check a package y
 Both ways keep settings, database, certificate and administrators. The previous program, database and
 system files are backed up first and restored if anything fails.
 
+### Regular checks
+
+The page **Updates** can look for new versions of OpenTTDAdmin and of OpenTTD every day or every week. New versions
+appear as a number in the menu. Nothing is installed without a click. The checks are off by default.
+
+## Upgrading the OpenTTD server
+
+The page **Updates** also offers the newest stable release of OpenTTD. The server needs access to
+`cdn.openttd.org`. The upgrade runs as the user of the game server, not as root, in this order:
+
+1. Download the official package and compare its size and SHA-256 checksum with the list of openttd.org.
+   OpenTTD does not sign its releases, so this relies on the HTTPS connection to openttd.org
+2. Start the new program for a test
+3. Save the running game, let the new version check the save, and write a backup with the save, the configuration and
+   the current program to `backup/` in the OpenTTD directory. The backup is read back and compared. **Without a
+   complete backup the upgrade ends here**
+4. Tell the players, wait 20 seconds, save again and stop the game
+5. Replace the program files. Saves, NewGRFs, scripts and other files of your own stay
+6. Start the game and check that the new version goes on with the same game. If the service starts
+   another one, the saved game is loaded
+
+If step 5 or 6 fails, the previous program, configuration and game come back. Saves written by the
+failed version are moved to `backup/`, because the old version cannot read them. An upgrade interrupted by a power
+failure is undone when OpenTTDAdmin starts. The last three backups are kept.
+
+All players need the same version as the server. The live game and the map are made for one version of
+OpenTTD too, so the live game works again when OpenTTDAdmin has been updated for the new version.
+
+To restore a backup by hand, stop the game, unpack the archive in the OpenTTD directory and start the game:
+
+    tar -xzf backup/openttd-VERSION-DATE.tar.gz
+
 ## Certificate
 
 Replace these files and reload nginx:

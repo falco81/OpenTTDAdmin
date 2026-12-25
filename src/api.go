@@ -33,9 +33,11 @@ type server struct {
 	maps  mapper
 	meta  map[string]settingMeta
 
-	updates updates
-	open    openCompanies
-	status  status
+	updates     updates
+	gameUpdates updates
+	installed   installedGame
+	open        openCompanies
+	status      status
 }
 
 func reply(w http.ResponseWriter, v any) {
