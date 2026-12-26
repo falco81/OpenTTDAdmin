@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRulesText(t *testing.T) {
@@ -157,5 +158,31 @@ func TestCompact(t *testing.T) {
 	}
 	if got := compact(look, strings.Repeat("A rule of the server that is quite long, more than one line.\n", 14)); len(got) != 1 || got[0][0].Font != "" {
 		t.Errorf("long: %v", got)
+	}
+}
+
+func TestWarnings(t *testing.T) {
+	at := time.Now()
+	w := &warnings{}
+	for i, c := range []struct {
+		after time.Duration
+		over  bool
+	}{{0, false}, {59 * time.Minute, false}, {60 * time.Minute, false}, {time.Minute, false}, {59 * time.Minute, true}} {
+		at = at.Add(c.after)
+		if w.add(at, 2, 60) != c.over {
+			t.Errorf("offence %d: count %d", i, w.count)
+		}
+	}
+	w = &warnings{}
+	if w.add(at, 1, -1) || !w.add(at.AddDate(1, 0, 0), 1, -1) {
+		t.Error("never")
+	}
+	g, _ := parseRules(`{"rules":{"bad_words":{"on":true,"number":2,"words":"x"},"flood":{"on":true,"number":6,"forget":-1},"fair":{"on":true,"forget":5}}}`)
+	if err := g.check(); err != nil || g.Rules["bad_words"].Forget != 60 || g.Rules["flood"].Forget != -1 || g.Rules["fair"].Forget != 0 {
+		t.Error(err, g.Rules["bad_words"], g.Rules["flood"], g.Rules["fair"])
+	}
+	g.Rules["flood"] = ruleState{Number: 6, Forget: -2}
+	if g.check() == nil {
+		t.Error("a wrong time was accepted")
 	}
 }

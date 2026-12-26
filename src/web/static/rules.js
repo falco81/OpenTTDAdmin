@@ -6,9 +6,10 @@ async function rulesDo(body) {
   try { await api('rules', body); } finally { await loadRules(); drawView(); }
 }
 const withValue = (fn) => (v) => act(() => fn(v))();
+const FORGET = [5, 15, 30, 60, 180, 720, 1440, 10080, 43200, -1];
 const RULE_GROUPS = ['away', 'players', 'chat', 'words'];
 const ruleLang = () => (S.rules.lang === 'both' ? (LANG === 'cs' ? 'cs' : 'en') : S.rules.lang);
-const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', ...more}});
+const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, ...more}});
 
 /** Companies that a rule would delete right away. */
 function overLimit(key, number) {
@@ -27,13 +28,14 @@ async function switchRule(r, on) {
   await rulesDo(ruleBody(r, {on}));
 }
 async function changeRule(r) {
-  const v = {number: r.number, words: r.words || '', text: r.text || ''}, box = h('div', {class: 'stack', style: {gap: '18px'}});
+  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0}, box = h('div', {class: 'stack', style: {gap: '18px'}});
   let wrong = '';
   const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
   for (;;) {
     box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null,
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
       r.unit ? field(t('gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
+      r.warns ? field(t('gr_forget'), h('select', {onchange: (e) => { v.forget = +e.target.value; }}, FORGET.map((n) => h('option', {value: n, selected: n === v.forget}, t(n < 0 ? 'gr_forget_never' : n < 60 ? 'gr_forget_min' : n < 1440 ? 'gr_forget_hours' : 'gr_forget_days', n < 60 ? n : n < 1440 ? n / 60 : n / 1440)))), t('gr_forget_help')) : null,
       r.takes_words ? field(t('gr_words'), h('textarea', {rows: '7', maxlength: '1000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
       field(t('gr_text'), h('textarea', {rows: '3', maxlength: '200', placeholder: r.standard[ruleLang()], oninput: (e) => { v.text = e.target.value; }}, v.text), t('gr_text_help'))].filter(Boolean));
     if (!await ask({title: t('grn_' + r.key), ok: t('save'), wide: true, fields: box})) return;

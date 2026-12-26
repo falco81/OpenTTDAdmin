@@ -35,7 +35,7 @@ type rules struct {
 	watched map[uint32]time.Time // since when somebody only watches
 
 	chatMu sync.Mutex
-	warned map[string]int
+	warned map[string]*warnings
 	spoke  map[uint32][]time.Time
 }
 
@@ -686,8 +686,10 @@ func (r *rules) chat(m ChatMessage) {
 	key := rule + who.Key + who.IP
 	over := false
 	if bad || flood {
-		r.warned[key]++
-		if over = r.warned[key] > allowed; over {
+		if r.warned[key] == nil {
+			r.warned[key] = &warnings{}
+		}
+		if over = r.warned[key].add(now, allowed, g.Rules[rule].Forget); over {
 			delete(r.warned, key)
 		}
 	}

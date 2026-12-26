@@ -185,7 +185,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	if err := s.messages.load(); err != nil {
 		return err
 	}
-	s.rules = rules{srv: s, warned: map[string]int{}, spoke: map[uint32][]time.Time{}}
+	s.rules = rules{srv: s, warned: map[string]*warnings{}, spoke: map[uint32][]time.Time{}}
 	if err := s.rules.load(); err != nil {
 		return err
 	}

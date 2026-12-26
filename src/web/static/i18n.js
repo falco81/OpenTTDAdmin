@@ -302,6 +302,8 @@ const TEXT = {
   gr_text_help: ['Empty means the standard sentence, in the language chosen for players. Your own wording is used in every language. {n} is the number with its unit.', 'Prázdné znamená běžnou větu v jazyce zvoleném pro hráče. Vlastní znění platí pro všechny jazyky. {n} je číslo i s jednotkou.'],
   gr_words: ['Forbidden words', 'Zakázaná slova'],
   gr_words_help: ['Separated by commas. A star at the end stands for any ending: idiot*. Accents do not matter. An empty list brings the original words back.', 'Oddělená čárkami. Hvězdička na konci zastupuje jakékoli zakončení: idiot*. Na háčcích a čárkách nezáleží. Prázdný seznam vrátí původní slova.'],
+  gr_forget: ['Forget warnings after', 'Upozornění zapomenout po'], gr_forget_min: ['{0} minutes', '{0} min'], gr_forget_hours: ['{0} h', '{0} h'], gr_forget_days: ['{0} d', '{0} d'], gr_forget_never: ['never', 'nikdy'],
+  gr_forget_help: ['Counted from the last warning. When the player behaves for so long, the count starts from zero.', 'Počítá se od posledního upozornění. Když hráč tak dlouho nic neprovede, počítá se zase od nuly.'],
   gr_unit_days: ['Days', 'Dny'],
   gr_unit_hours: ['Hours', 'Hodiny'],
   gr_unit_minutes: ['Minutes', 'Minuty'],

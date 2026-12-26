@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -30,6 +31,7 @@ type ruleDef struct {
 	Unit    string  `json:"unit,omitempty"`
 	Words   bool    `json:"takes_words,omitempty"`
 	Danger  bool    `json:"danger,omitempty"` // it deletes companies
+	Warns   bool    `json:"warns,omitempty"`  // warnings come first
 	Script  bool    `json:"script,omitempty"` // it needs editing switched on
 	english string
 	czech   string
@@ -68,9 +70,9 @@ var ruleDefs = []ruleDef{
 	{Key: "spectators", Group: "players", Number: []int64{60, 5, 1440}, Unit: "minutes", english: "Who only watches is disconnected after {n}.",
 		czech: "Kdo jen přihlíží, toho server po {n:for} odpojí."},
 
-	{Key: "bad_words", Group: "chat", Number: []int64{2, 0, 10}, Unit: "count", Words: true, english: "No rude words in the chat. The server disconnects who does not stop.",
+	{Key: "bad_words", Group: "chat", Warns: true, Number: []int64{2, 0, 10}, Unit: "count", Words: true, english: "No rude words in the chat. The server disconnects who does not stop.",
 		czech: "V chatu žádná sprostá slova. Kdo nepřestane, toho server odpojí."},
-	{Key: "flood", Group: "chat", Number: []int64{6, 3, 50}, Unit: "count", english: "Do not flood the chat. The server disconnects who does not stop.",
+	{Key: "flood", Group: "chat", Warns: true, Number: []int64{6, 3, 50}, Unit: "count", english: "Do not flood the chat. The server disconnects who does not stop.",
 		czech: "Nezahlcuj chat. Kdo nepřestane, toho server odpojí."},
 }
 
@@ -97,12 +99,31 @@ type ruleState struct {
 	On     bool   `json:"on"`
 	Number int64  `json:"number"`
 	Words  string `json:"words,omitempty"`
-	Text   string `json:"text,omitempty"` // instead of the standard sentence
+	Text   string `json:"text,omitempty"`   // instead of the standard sentence
+	Forget int64  `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
 }
 
 type ownRule struct {
 	On   bool   `json:"on"`
 	Text string `json:"text"`
+}
+
+const forgetMinutes = 60
+
+// warnings of one player for one rule.
+type warnings struct {
+	count int
+	last  time.Time
+}
+
+// add counts another offence and tells whether it is one too many. Offences that came long after
+// the previous one start from the beginning.
+func (w *warnings) add(now time.Time, allowed int, forget int64) bool {
+	if forget > 0 && now.Sub(w.last) >= time.Duration(forget)*time.Minute {
+		w.count = 0
+	}
+	w.count, w.last = w.count+1, now
+	return w.count > allowed
 }
 
 type gameRules struct {
@@ -127,6 +148,9 @@ func parseRules(text string) (*gameRules, error) {
 		if d.Words && strings.Trim(r.Words, " ,*") == "" {
 			r.Words = commonRudeWords
 		}
+		if d.Warns && r.Forget == 0 {
+			r.Forget = forgetMinutes
+		}
 		all[d.Key] = r
 	}
 	g.Rules = all
@@ -150,6 +174,13 @@ func (g *gameRules) check() error {
 			r.Number = 0
 		} else if r.Number < d.Number[1] || r.Number > d.Number[2] {
 			return codeError("msg_number")
+		}
+		if !d.Warns {
+			r.Forget = 0
+		} else if r.Forget == 0 {
+			r.Forget = forgetMinutes
+		} else if r.Forget < -1 || r.Forget > 30*24*60 {
+			return codeError("bad_value")
 		}
 		if r.Text = cleanText(r.Text); utf8.RuneCountInString(r.Text) > maxRuleText {
 			return codeError("msg_long")

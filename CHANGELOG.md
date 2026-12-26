@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.1 (2026-12-26)
+
+* Rules about rude words and flooding forget their warnings after a chosen time without another one, one hour at first.
+  Until now they counted until the web interface was restarted
+
 ## 1.14.0 (2026-12-26)
 
 * The page **Players** is new: a list of everybody who has ever been on the server, with search by name, address, key and note,
