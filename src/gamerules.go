@@ -74,6 +74,16 @@ var ruleDefs = []ruleDef{
 		czech: "Nezahlcuj chat. Kdo nepřestane, toho server odpojí."},
 }
 
+// commonRudeWords is what the administrator starts with. Accents do not matter. Endings are left open
+// only where no decent word begins the same way, such as the German Kurve or the name Kundera.
+const commonRudeWords = "kurva, kurvo, kurvy, kurvu, zkurv*, vykurv*, pica, pico, pici, picus*, curak*, kokot*, zmrd*, mrdk*, mrdat, " +
+	"debil*, idiot*, kreten*, hajzl*, buzerant*, buzna, buzny, kunda, kundo, kundy, jebat*, zjeb*, vyjeb*, srack*, chcipni*, negr, negri, cigos*, " +
+	"fuck*, motherfuck*, fck, shit*, bullshit*, bitch*, cunt*, asshole*, bastard*, dickhead*, whore*, slut*, faggot*, nigger*, nigga*, retard, retards, retarded, wanker*, twat*, stfu, kys, " +
+	"kurw*, chuj*, pierdol*, spierdal*, jebac*, arschloch*, hurensohn*, scheiss*, fotze*"
+
+var withoutAccents = strings.NewReplacer("á", "a", "ä", "a", "č", "c", "ć", "c", "ď", "d", "é", "e", "ě", "e", "ę", "e", "ą", "a", "í", "i", "ĺ", "l", "ľ", "l", "ł", "l", "ň", "n", "ń", "n",
+	"ó", "o", "ô", "o", "ö", "o", "ř", "r", "ŕ", "r", "š", "s", "ś", "s", "ß", "ss", "ť", "t", "ú", "u", "ů", "u", "ü", "u", "ý", "y", "ž", "z", "ź", "z", "ż", "z")
+
 func ruleDefOf(key string) *ruleDef {
 	for i := range ruleDefs {
 		if ruleDefs[i].Key == key {
@@ -114,6 +124,9 @@ func parseRules(text string) (*gameRules, error) {
 		if !ok && d.Number != nil {
 			r.Number = d.Number[0]
 		}
+		if d.Words && strings.Trim(r.Words, " ,*") == "" {
+			r.Words = commonRudeWords
+		}
 		all[d.Key] = r
 	}
 	g.Rules = all
@@ -143,7 +156,9 @@ func (g *gameRules) check() error {
 		}
 		if r.Words = cleanText(r.Words); !d.Words {
 			r.Words = ""
-		} else if r.On && strings.Trim(r.Words, " ,*") == "" || len(r.Words) > 2000 {
+		} else if strings.Trim(r.Words, " ,*") == "" {
+			r.Words = commonRudeWords
+		} else if len(r.Words) > 2000 {
 			return codeError("rules_words")
 		}
 		g.Rules[d.Key] = r
@@ -315,9 +330,9 @@ func (g *gameRules) longestAway(all map[int]awayCompany, places int) int {
 
 // rude reports whether a text contains one of the words. A star at the end stands for any ending.
 func rude(text, words string) bool {
-	text = strings.ToLower(text)
+	text, words = withoutAccents.Replace(strings.ToLower(text)), withoutAccents.Replace(strings.ToLower(words))
 	tokens := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" .,;:!?()\"'-_/*", r) })
-	for _, w := range strings.Split(strings.ToLower(words), ",") {
+	for _, w := range strings.Split(words, ",") {
 		w = strings.TrimSpace(w)
 		start, any := strings.CutSuffix(w, "*")
 		if start == "" {

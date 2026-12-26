@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.1 (2026-12-26)
+
+* The rule about rude words comes with a list of common Czech, English, Polish and German ones, ready to be edited
+* Accents no longer matter when words are compared
+
 ## 1.13.0 (2026-12-26)
 
 * New page **Server rules**: ten ready sentences about good manners, own rules, and rules that the server keeps by itself.

@@ -52,7 +52,7 @@ func TestRulesText(t *testing.T) {
 		t.Error(got)
 	}
 	g.Rules["bad_words"] = ruleState{On: true, Number: 1, Words: " , "}
-	if err := g.check(); codeOf2(err) != "rules_words" {
+	if err := g.check(); err != nil || g.Rules["bad_words"].Words != commonRudeWords {
 		t.Errorf("no words: %v", err)
 	}
 }
@@ -120,6 +120,27 @@ func TestRude(t *testing.T) {
 		if standardName.MatchString(name) != want {
 			t.Errorf("name %q", name)
 		}
+	}
+}
+
+func TestCommonRudeWords(t *testing.T) {
+	g, err := parseRules(`{"lang":"cs","rules":{"bad_words":{"on":false,"number":2,"words":""}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := g.Rules["bad_words"].Words
+	if len(words) > 1000 || g.check() != nil {
+		t.Errorf("%d letters do not fit into the form", len(words))
+	}
+	for text, want := range map[string]bool{"ty kurvo": true, "Čuráku!": true, "DEBILE": true, "píčo": true, "what the fuck": true, "Scheiße": true,
+		"die Kurve ist eng": false, "Kundera": false, "Picard Transport": false, "vlak do Montenegro": false, "class assets, Jeb": false, "ahoj, pekna trat": false} {
+		if rude(text, words) != want {
+			t.Errorf("%q", text)
+		}
+	}
+	g, _ = parseRules(`{"rules":{"bad_words":{"on":true,"words":"own"}}}`)
+	if g.Rules["bad_words"].Words != "own" {
+		t.Error("own words were replaced")
 	}
 }
 

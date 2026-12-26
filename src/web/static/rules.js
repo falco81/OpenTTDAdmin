@@ -34,7 +34,7 @@ async function changeRule(r) {
     box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null,
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
       r.unit ? field(t('gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
-      r.takes_words ? field(t('gr_words'), h('textarea', {rows: '3', maxlength: '1000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
+      r.takes_words ? field(t('gr_words'), h('textarea', {rows: '7', maxlength: '1000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
       field(t('gr_text'), h('textarea', {rows: '3', maxlength: '200', placeholder: r.standard[ruleLang()], oninput: (e) => { v.text = e.target.value; }}, v.text), t('gr_text_help'))].filter(Boolean));
     if (!await ask({title: t('grn_' + r.key), ok: t('save'), wide: true, fields: box})) return;
     if (r.on && r.danger && overLimit(r.key, v.number).length && !await agreeToDelete(r, v.number)) return;
