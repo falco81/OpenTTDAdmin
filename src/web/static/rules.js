@@ -14,7 +14,7 @@ const OFFENCES = ['bad_words', 'flood', 'real_name', 'team_names', 'name_changes
 const leadsToBan = (r) => r.on && isOn('auto_ban') && S.rules.rules.find((x) => x.bans).counts.includes(r.key);
 const RULE_GROUPS = ['away', 'players', 'chat', 'votes', 'events', 'words'];
 const ruleLang = () => (S.rules.lang === 'both' ? (LANG === 'cs' ? 'cs' : 'en') : S.rules.lang);
-const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: r.options, ...more}});
+const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: r.options, save: r.save || '', from: r.from || '', server: r.server || '', ...more}});
 
 /** Companies that a rule would delete right away. */
 function overLimit(key, number) {
@@ -49,16 +49,33 @@ function optionFields(r, v, field) {
 const contestValue = (what, n) => (what === 0 ? (n >= 0 ? '+' : '') + money(n) : what === 3 ? `${n} / 1000` : num(Math.max(0, n)));
 function contestSheet() {
   const c = S.rules.contest, kinds = S.rules.rules.find((r) => r.key === 'contest').optionDefs[0].choices, name = (w) => t('grc_' + kinds[w]);
-  if (!c.firms && !c.past.length && !S.rules.map) return null;
+  if (!c.firms && !c.past.length) return null;
   return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_contest')), c.firms ? h('span', {class: 'soft'}, t('gr_contest_end', when(c.end))) : null),
-    S.rules.map ? h('div', {class: 'note bad pad'}, t('gr_map_at', when(S.rules.map))) : null,
     c.firms ? h('p', {class: 'pad soft hint'}, name(c.what)) : null,
     c.firms ? (c.firms.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, c.firms.map((f, i) => h('tr', {}, h('td', {class: 'nowrap', style: {width: '1%'}}, `${i + 1}.`), h('td', {}, companyById(f.id) ? h('div', {class: 'co'}, livery(companyById(f.id)), h('span', {}, f.name)) : f.name), h('td', {class: 'num'}, contestValue(c.what, f.points))))))) : h('div', {class: 'empty'}, t('no_companies'))) : null,
     c.past.length ? [h('p', {class: 'pad soft hint'}, t('gr_contest_past')), h('div', {class: 'table'}, h('table', {}, h('tbody', {}, c.past.map((p) => h('tr', {}, h('td', {class: 'nowrap'}, when(p.end)), h('td', {}, name(p.what)), h('td', {}, p.firms.map((f, i) => h('div', {}, i ? `${i + 1}. ${f.name}` : h('b', {}, `1. ${f.name}`), ' ', h('span', {class: 'soft'}, contestValue(p.what, f.points)))))))))) ] : null);
 }
+/** What the next map will be like. The same settings are among those of new games. */
+const MAP_SETTINGS = ['map_x', 'map_y', 'landscape', 'starting_year', 'land_generator', 'tgen_smoothness', 'variety', 'amount_of_rivers', 'tree_placer', 'snow_coverage', 'desert_coverage'].map((k) => 'game_creation.' + k).concat(['terrain_type', 'quantity_sea_lakes', 'number_towns', 'industry_density', 'max_loan', 'vehicle_breakdowns', 'construction_cost', 'vehicle_costs', 'disasters', 'economy'].map((k) => 'difficulty.' + k));
+function nextMapSheet() {
+  const r = S.rules.rules.find((x) => x.key === 'new_map'), life = S.rules.life, next = S.settings && S.settings.next, meta = S.meta && S.meta.settings;
+  const list = next && meta ? MAP_SETTINGS.map((n) => meta.find((e) => e.name === n)).filter((e) => e && e.name in next) : [], open = S.nextMap === undefined ? r.on : S.nextMap;
+  return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('nm_title')), r.from ? null : button(t(open ? 'nm_hide' : 'nm_show'), () => { S.nextMap = !open; drawView(); }, 'small', {'data-focus': 'nm-show', 'aria-expanded': String(open)})),
+    h('div', {class: 'pad stack', style: {gap: '8px'}}, S.rules.map ? h('div', {class: 'note bad'}, t('gr_map_at', when(S.rules.map))) : null,
+      life ? h('div', {class: 'soft hint'}, t('nm_life', new Date(life.date).toLocaleDateString(LANG === 'cs' ? 'cs-CZ' : 'en-GB', {timeZone: 'UTC'}), when(life.began))) : null,
+      h('div', {}, r.from ? t('nm_starts_save', r.from.replace(/\.sav$/i, '')) : t('nm_starts_random')),
+      r.from ? null : h('div', {class: 'row'}, button(t('nm_all'), () => { S.target = 'next'; go('settings'); }, 'small'), button(t('nm_mods'), () => go('mods'), 'small'))),
+    open && !r.from ? (list.length ? list.map((e) => safeOption(e, 'next')) : h('div', {class: 'empty'}, t(S.game.connected ? 'working' : 'offline_help'))) : null);
+}
+function serverNameField(v) {
+  const input = h('input', {type: 'text', id: 'nm-server', maxlength: '79', style: {width: '100%'}, value: v.server, placeholder: t('nm_server_none'), oninput: (e) => { v.server = e.target.value.trim(); }});
+  const now = S.game.server || '', wish = /no (map )?restart/i.test(now) ? now.replace(/no (map )?restart/i, '{restart}') : `${now} ({restart})`;
+  return h('div', {class: 'field'}, h('label', {for: 'nm-server'}, h('b', {}, t('nm_server'))), h('div', {class: 'row'}, h('div', {class: 'grow'}, input), v.server || !now ? null : button(t('nm_server_fill'), () => { input.value = v.server = wish; }, 'small')), h('span', {class: 'soft hint'}, t('nm_server_help')));
+}
 async function changeRule(r) {
-  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: {...r.options}}, box = h('div', {class: 'stack', style: {gap: '18px'}});
+  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: {...r.options}, save: r.save || '', from: r.from || '', server: r.server || ''}, box = h('div', {class: 'stack', style: {gap: '18px'}});
   const days = (list, key) => h('select', {onchange: (e) => { v[key] = +e.target.value; }}, list.map((n) => h('option', {value: n, selected: n === v[key]}, n < 0 ? t('gr_forever') : t('gr_forget_days', n))));
+  const saves = r.key === 'new_map' ? (await api('saves')).filter((s) => !s.auto && s.name !== 'before-load.sav').map((s) => s.name) : [];
   let wrong = '';
   const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
   for (;;) {
@@ -66,6 +83,9 @@ async function changeRule(r) {
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
       r.unit ? field(t(TEXT['grl_' + r.key] ? 'grl_' + r.key : r.bans ? 'gr_strikes' : r.key === 'bad_words' || r.key === 'team_names' ? 'gr_warnings' : r.windows ? 'gr_changes' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
       ...(r.options ? optionFields(r, v, field) : []),
+      r.key === 'new_map' ? field(t('nm_from'), h('select', {onchange: (e) => { v.from = e.target.value; }}, h('option', {value: ''}, t('nm_random')), [...new Set([...(v.from ? [v.from] : []), ...saves])].map((n) => h('option', {value: n, selected: n === v.from}, t('nm_save', n.replace(/\.sav$/i, ''))))), t('nm_from_help')) : null,
+      r.key === 'new_map' ? field(t('nm_backup'), h('input', {type: 'text', maxlength: '60', placeholder: 'before-new-map', value: v.save, oninput: (e) => { v.save = e.target.value.trim(); }}), t('nm_backup_help')) : null,
+      r.key === 'new_map' ? serverNameField(v) : null,
       r.bans ? h('fieldset', {class: 'field offences'}, h('legend', {}, h('b', {}, t('gr_counts'))), h('div', {class: 'offence-list'}, OFFENCES.map((k) => h('label', {}, h('span', {class: 'grow'}, t('grn_' + k)), isOn(k) ? null : h('span', {class: 'tag'}, t('gr_rule_off')), h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: v.counts.includes(k), onchange: (e) => { v.counts = OFFENCES.filter((x) => (x === k ? e.target.checked : v.counts.includes(x))); }}), h('span'))))), h('span', {class: 'soft hint'}, t('gr_counts_help'))) : null,
       r.bans ? field(t('gr_within'), days(BAN_WITHIN, 'within'), t('gr_within_help')) : null,
       r.bans ? field(t('gr_length'), days(BAN_LENGTH, 'length'), t('gr_length_help')) : null,
@@ -92,6 +112,7 @@ function moveOwn(i, by) { const own = [...S.rules.own], [x] = own.splice(i, 1); 
 
 function ruleNote(r) {
   if (!r.on) return null;
+  if (r.key === 'new_map' && S.rules.no_save) return t('nm_no_save');
   if (!r.useful) return t(r.bans ? 'gr_needs_chat' : r.key === 'away_claim' ? 'gr_needs_open' : r.key === 'new_map' ? 'gr_needs_goal' : r.key === 'owner_notice' ? 'gr_needs_away' : 'gr_needs_delete');
   return r.script && S.game.connected && !S.game.script ? t('gr_needs_script') : null;
 }
@@ -120,7 +141,7 @@ PAGES.rules = () => {
   const group = (g) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('grg_' + g)), h('span', {class: 'soft'}, t('rules_on', R.rules.filter((r) => r.group === g && r.on).length, R.rules.filter((r) => r.group === g).length))),
     h('p', {class: 'pad soft hint'}, t('grh_' + g)), R.rules.filter((r) => r.group === g).map(ruleRow));
   return [...head, h('p', {class: 'soft', style: {margin: '0 0 18px', maxWidth: '80ch'}}, t('gr_intro')), h('div', {class: 'split'},
-    h('div', {class: 'stack'}, RULE_GROUPS.map((g) => [group(g), g === 'away' ? rulesCompanies() : g === 'events' ? contestSheet() : null]),
+    h('div', {class: 'stack'}, RULE_GROUPS.map((g) => [group(g), g === 'away' ? rulesCompanies() : g === 'events' ? [contestSheet(), nextMapSheet()] : null]),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_own')), button(t('gr_own_add'), act(() => changeOwn(-1)), 'small go', {'data-focus': 'grown'})), h('p', {class: 'pad soft hint'}, t(R.own.length ? 'gr_own_help' : 'gr_own_none')), R.own.map(ownRow))),
     h('div', {class: 'stack'},
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_preview')), R.text ? button(t('gr_copy'), act(() => copyText(R.text)), 'small', {'data-focus': 'grcopy'}) : null), h('div', {class: 'pad stack', style: {gap: '14px'}},

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.0 (2026-12-26)
+
+* New map by itself: it can also come after years of the game or after real days on one map, start from a saved game
+  instead of a random map, and save the old game under a name of your own
+* Settings of the next map are on the page Server rules, too
+* The name of the server can say when the map restarts and changes together with the rule
+* When a new map fails, it is in the log of the rules and tried again after an hour
+
 ## 1.19.2 (2026-12-26)
 
 * Numbers of lists in messages are aligned to the right, so that the texts of 1 to 9 and of 10 and more start below each

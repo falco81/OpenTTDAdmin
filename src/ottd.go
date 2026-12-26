@@ -729,6 +729,14 @@ func (g *Game) say(from, target string, id int, text string) error {
 // playerConsole is a command from the console of a player's game.
 var playerConsole = regexp.MustCompile(`\[rcon\] Client-id (\d+) executed: (.*)`)
 
+// setServer keeps a new name of the server, the game only tells it when the connection begins.
+func (g *Game) setServer(name string) {
+	g.mu.Lock()
+	g.info.Server = name
+	g.mu.Unlock()
+	g.publish()
+}
+
 func (g *Game) setPaused(on, manual bool) {
 	g.mu.Lock()
 	changed, byHand := g.info.Paused != on, g.info.Manual != (on && manual)

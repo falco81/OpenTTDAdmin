@@ -338,7 +338,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: loadPlayers, settings: loadSettings, chat: loadChat,
-    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: loadRules, mods: loadMods
+    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: async () => { await loadRules(); loadSettings().then(() => { if (S.view === 'rules' && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); }, mods: loadMods
   }[v];
   if (!need) return;
   await need();
@@ -554,11 +554,11 @@ function showValue(e, v) {
   if (+v === 0 && e.zeroEn) return tr(e, 'zero');
   const u = tr(e, 'unit'); return u && u.includes('%') ? u.replace('%', num(+v)) : num(+v);
 }
-function control(e, value) {
-  const off = !!e.locked && S.target === 'current';
+function control(e, value, target = S.target) {
+  const off = !!e.locked && target === 'current';
   const put = async (v, el) => {
     if (el) el.disabled = true;
-    try { await api('settings', {name: e.name, value: String(v), target: S.target}); toast(t('saved_setting')); } catch (x) { report(x); }
+    try { await api('settings', {name: e.name, value: String(v), target}); toast(t('saved_setting')); } catch (x) { report(x); }
     await loadSettings().catch(report); drawView();
   };
   const label = settingTitle(e);
@@ -574,19 +574,19 @@ function control(e, value) {
   const i = h('input', {type: e.type === 'int' ? 'number' : 'text', value, min: e.type === 'int' ? String(e.min) : null, max: e.type === 'int' ? String(e.max) : null, disabled: off, 'aria-label': label, maxlength: '200', oninput: () => { b.hidden = i.value === value; }});
   return h('form', {class: 'row', onsubmit: (x) => { x.preventDefault(); put(i.value, b); }}, b, i);
 }
-function option(e) {
-  const vals = S.target === 'next' ? S.settings.next : S.settings.current, v = vals[e.name];
+function option(e, target = S.target) {
+  const vals = target === 'next' ? S.settings.next : S.settings.current, v = vals[e.name];
   const u = tr(e, 'unit');
   const info = [];
   if (e.type === 'int' && !e.options) { if (u && u !== '%' && u.includes('%')) info.push(showValue(e, v)); info.push(t('range', num(e.min), num(e.max))); }
   if (e.def !== undefined) info.push(t('default_value', showValue(e, e.def)));
-  const stored = S.target === 'current' && S.settings.managed.includes(e.name);
+  const stored = target === 'current' && S.settings.managed.includes(e.name);
   return h('div', {class: 'opt'}, h('div', {class: 'what'}, h('div', {}, settingTitle(e), ' ', stored ? h('button', {class: 'tag', type: 'button', title: t('stored_help'), style: {background: 'none', cursor: 'pointer'}, onclick: act(async () => { await api('settings', {name: e.name, target: 'release'}); await loadSettings(); drawView(); }, 'released')}, t('stored')) : null),
-    tr(e, 'help') ? h('div', {class: 'help'}, tr(e, 'help')) : null, h('div', {class: 'help'}, h('code', {}, e.name), info.length ? ' ' + info.join('; ') : ''), e.locked && S.target === 'current' ? h('div', {class: 'help'}, t('locked')) : null),
-  h('div', {class: 'ctl'}, control(e, v)));
+    tr(e, 'help') ? h('div', {class: 'help'}, tr(e, 'help')) : null, h('div', {class: 'help'}, h('code', {}, e.name), info.length ? ' ' + info.join('; ') : ''), e.locked && target === 'current' ? h('div', {class: 'help'}, t('locked')) : null),
+  h('div', {class: 'ctl'}, control(e, v, target)));
 }
 /** One broken entry must never take the whole page down. */
-const safeOption = (e) => { try { return option(e); } catch (x) { console.error(e.name, x); return h('div', {class: 'opt'}, h('div', {class: 'what'}, settingTitle(e), h('div', {class: 'help'}, h('code', {}, e.name)))); } };
+const safeOption = (e, target = S.target) => { try { return option(e, target); } catch (x) { console.error(e.name, x); return h('div', {class: 'opt'}, h('div', {class: 'what'}, settingTitle(e), h('div', {class: 'help'}, h('code', {}, e.name)))); } };
 PAGES.settings = () => {
   const head = header(t('settings'), segment(S.target, [['current', t('this_game')], ['next', t('next_game')]], (v) => { S.target = v; drawView(); }));
   if (!S.game.connected) return [head, offlineNote()];
@@ -603,7 +603,7 @@ PAGES.settings = () => {
   const search = h('input', {type: 'search', id: 'find', placeholder: t('search'), 'aria-label': t('search'), value: S.find, oninput: (e) => { S.find = e.target.value; const p = e.target.selectionStart; drawView(); $('find').focus(); $('find').setSelectionRange(p, p); }});
   return [head, S.target === 'next' ? h('div', {class: 'note', style: {marginBottom: '18px'}}, t('next_help')) : null, h('div', {class: 'set'},
     h('div', {class: 'stack side', style: {gap: '12px'}}, search, h('div', {class: 'cats'}, groups.map((g) => h('button', {type: 'button', 'aria-pressed': String(!q && g === S.cat), onclick: () => { S.cat = g; S.find = ''; drawView(); $('main').scrollTop = 0; }}, gname(g)))), h('label', {class: 'row', style: {flexWrap: 'nowrap'}}, h('input', {type: 'checkbox', checked: S.expert, onchange: (e) => { S.expert = e.target.checked; drawView(); }}), t('expert'))),
-    h('div', {class: 'stack'}, list.length ? subs.map((s) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, q ? t('all_found') : s ? gname(s) : gname(S.cat))), list.filter((e) => q || (e.sub || '') === s).slice(0, 80).map(safeOption))) : h('div', {class: 'empty'}, t('none_found'))))];
+    h('div', {class: 'stack'}, list.length ? subs.map((s) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, q ? t('all_found') : s ? gname(s) : gname(S.cat))), list.filter((e) => q || (e.sub || '') === s).slice(0, 80).map((e) => safeOption(e)))) : h('div', {class: 'empty'}, t('none_found'))))];
 };
 
 /* ---- saves ---- */

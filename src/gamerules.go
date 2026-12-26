@@ -126,7 +126,7 @@ var ruleDefs = []ruleDef{
 
 	{Key: contestRule, Group: "events", Script: true, Options: []option{choice("what", contestKinds...), choice("every", "week", "day", "month"), {Key: "day", Kind: "weekday", Limits: [3]int64{0, 0, 6}}, {Key: "clock", Kind: "clock", Limits: [3]int64{20 * 60, 0, 24*60 - 1}},
 		numberOption("companies", "count", 2, 1, 15), numberOption("prize", "money", 0, 0, 1e12)}, say: contestSentence},
-	{Key: mapRule, Group: "events", Danger: true, Options: []option{numberOption("year", "count", 2050, 0, 5000000), numberOption("value", "money", 0, 0, 1e15), numberOption("notice", "minutes", 10, 1, 120)}, say: mapSentence},
+	{Key: mapRule, Group: "events", Danger: true, Options: []option{numberOption("year", "count", 2050, 0, 5000000), numberOption("years", "years", 0, 0, 100000), numberOption("days", "days", 0, 0, 3650), numberOption("value", "money", 0, 0, 1e15), numberOption("notice", "minutes", 10, 1, 120)}, say: mapSentence},
 }
 
 // commonRudeWords is what the administrator starts with. Accents do not matter. Endings are left open
@@ -159,7 +159,10 @@ type ruleState struct {
 	On      bool             `json:"on"`
 	Number  int64            `json:"number"`
 	Words   string           `json:"words,omitempty"`
-	Text    string           `json:"text,omitempty"` // instead of the standard sentence
+	Text    string           `json:"text,omitempty"`   // instead of the standard sentence
+	Save    string           `json:"save,omitempty"`   // name of the save before a new map
+	Server  string           `json:"server,omitempty"` // name of the server with {restart}
+	From    string           `json:"from,omitempty"`   // the save a map starts from, a random map when empty
 	Options map[string]int64 `json:"options,omitempty"`
 	Window  int64            `json:"window,omitempty"` // minutes in which changes of a name count together
 	Forget  int64            `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
@@ -293,6 +296,13 @@ func (g *gameRules) check() error {
 			more = withOption(more, o.Key, v)
 		}
 		r.Options = more
+		if d.Key != mapRule {
+			r.Save, r.From, r.Server = "", "", ""
+		} else if !validMapSave(r.Save) || r.From != "" && !saveName.MatchString(r.From) {
+			return codeError("bad_name")
+		} else if n := (&gameRules{Lang: g.Lang, Rules: map[string]ruleState{mapRule: r}}).serverName(); len(n) > longestServerName || strings.ContainsAny(n, "\"\\\r\n\x00") {
+			return codeError("bad_server_name")
+		}
 		if !d.Bans {
 			r.Within, r.Length, r.Counts = 0, 0, nil
 		} else {
@@ -432,7 +442,7 @@ func (g *gameRules) useful(key string) bool {
 	case "owner_notice":
 		return g.on("away_open") || g.on("away_delete") || g.on("empty_delete")
 	case mapRule:
-		return g.opt(mapRule, "year") > 0 || g.opt(mapRule, "value") > 0
+		return g.opt(mapRule, "year")+g.opt(mapRule, "years")+g.opt(mapRule, "days")+g.opt(mapRule, "value") > 0
 	case "away_claim":
 		return g.on("away_open") || g.on("full_open")
 	}

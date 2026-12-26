@@ -821,7 +821,7 @@ func (s *server) saveAs(ctx context.Context, name string) (string, error) {
 	if fi, err := os.Stat(p); err == nil {
 		before = fi.ModTime()
 	}
-	out, err := s.game.rcon(ctx, "save "+name)
+	out, err := s.game.rcon(ctx, "save "+quote(name))
 	if err != nil {
 		return "", err
 	}

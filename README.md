@@ -248,7 +248,7 @@ it into the message for the first visit, for every connection or for the answer 
 | Players | limit companies per player, give a starting bonus (needs editing), insist on a name other than Player, change names that look like the team of the server, warn about changing the name too often, disconnect long-time spectators, keep places for regular players, show the welcome to administrators in the live game |
 | Chat | warn about rude words and flooding, then disconnect, explain how to write commands privately |
 | Votes | let players vote to disconnect somebody (`!votekick NAME`) or to pause the game (`!votepause`), answered by `!yes` or `!no` |
-| Contest and new map | repeat a contest of companies every day, week or month, with a prize if wanted (needs editing), and start a new map in a certain year or when a company reaches a value |
+| Contest and new map | repeat a contest of companies every day, week or month, with a prize if wanted (needs editing), and replace the map in a certain year, after years of the game, after real days or when a company reaches a value |
 
 * Everything is off at first. Days are real days and only count while the game server and OpenTTDAdmin run.
 * The owner is everyone with permanent access to a company. Connecting to the server is enough to be back.
@@ -262,7 +262,11 @@ it into the message for the first visit, for every connection or for the answer 
   two players cannot throw each other out. After a failed vote the player is left alone for a while, and who has voted
   somebody out has to wait before the next vote. Players with a role cannot be voted out, and a pause by an administrator cannot be ended by players. A pause that was voted for ends by itself.
 * A contest is counted by the server and goes on after a restart. Its first three stay on the page.
-* Before a new map the game is saved as `before-new-map-…`. Without that save there is no new map.
+* The next map is a new random one, made with the settings and mods of new maps, or it starts from a saved game that you
+  choose. Settings of new maps are right below the rules. The running game is saved first, as `before-new-map-DATE-TIME`
+  or under a name of your own. Without that save the map stays, and also when the chosen saved game is missing.
+* The rule can keep the name of the server up to date: `{restart}` in it becomes for example `map restart in 2050`, or
+  `no map restart` while the rule is off.
 
 ## Mods
 

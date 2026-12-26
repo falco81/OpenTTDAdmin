@@ -233,8 +233,71 @@ func TestNewRules(t *testing.T) {
 	}
 	on(mapRule, nil)
 	s := Snapshot{Game: GameInfo{Date: "2050-01-01"}}
-	if !g.mapIsOver(s, func() int64 { return 1950 }) || g.mapIsOver(s, func() int64 { return 2050 }) {
+	now, y1950, y2050 := time.Now(), func() int64 { return 1950 }, func() int64 { return 2050 }
+	old := mapLife{Date: "1950-01-01", Began: now}
+	if !g.mapIsOver(s, old, y1950, now) || g.mapIsOver(s, old, y2050, now) || g.mapIsOver(s, mapLife{Date: "2050-01-01", Began: now}, y1950, now) {
 		t.Error("new map")
+	}
+	only := func(from string, o map[string]int64) {
+		o["notice"] = 1
+		if _, ok := o["year"]; !ok {
+			o["year"] = 0
+		}
+		on(mapRule, func(r *ruleState) { r.Options, r.From = o, from })
+		if err := g.check(); err != nil {
+			t.Error(o, err)
+		}
+	}
+	only("", map[string]int64{"years": 10})
+	for date, over := range map[string]bool{"1959-12-31": false, "1960-01-01": true} {
+		if g.mapIsOver(Snapshot{Game: GameInfo{Date: date}}, old, y1950, now) != over {
+			t.Error(date)
+		}
+	}
+	if cs := mapSentence(g.Rules[mapRule], "cs"); cs != "Nová mapa začne po 10 herních letech." {
+		t.Error(cs)
+	}
+	only("start.sav", map[string]int64{"days": 7})
+	if en := mapSentence(g.Rules[mapRule], "en"); g.mapIsOver(s, old, y1950, now.Add(7*24*time.Hour-time.Minute)) || !g.mapIsOver(s, old, y1950, now.Add(7*24*time.Hour)) || en != "The map starts over after 7 days." {
+		t.Error("days", en)
+	}
+	// A saved game with a rich company must not end the map at once.
+	only("start.sav", map[string]int64{"value": 1000})
+	rich := Snapshot{Game: GameInfo{Date: "1980-05-01"}, Companies: []Company{{ID: 1, Value: 2000}}}
+	if !g.mapIsOver(rich, old, y1950, now) || g.mapIsOver(rich, mapLife{Date: "1980-05-01", Began: now.Add(-time.Hour), Fresh: true, Rich: 1500}, y1950, now) {
+		t.Error("value")
+	}
+	born := func() string { return "1950-01-01" }
+	l := mapLife{Date: "1950-01-01", Began: now.Add(-time.Hour), Pending: true}
+	if l.next(rich, false, born, now) != l {
+		t.Error("the map has not changed yet")
+	}
+	l = l.next(Snapshot{Game: s.Game, Companies: rich.Companies}, true, born, now) // the date of the old map
+	if l = l.next(rich, false, born, now.Add(time.Second)); l.Date != "1980-05-01" || !l.Fresh || l.Pending || l.Rich != 2000 {
+		t.Errorf("%+v", l)
+	}
+	if l = l.next(Snapshot{Game: GameInfo{Seed: 5, Date: "1960-01-01"}}, true, born, now.Add(time.Hour)); l.Date != "1950-01-01" || l.Fresh {
+		t.Errorf("%+v", l)
+	}
+	g.Lang = "en"
+	on(mapRule, func(r *ruleState) {
+		r.Server, r.Options = "Europe ({restart})", map[string]int64{"year": 2050, "years": 0, "days": 7, "value": 0, "notice": 1}
+	})
+	if n := g.serverName(); n != "Europe (map restart in 2050 or every 7 days)" || g.check() != nil {
+		t.Error(n)
+	}
+	on(mapRule, func(r *ruleState) { r.On = false })
+	if n := g.serverName(); n != "Europe (no map restart)" {
+		t.Error(n)
+	}
+	on(mapRule, func(r *ruleState) { r.Server = strings.Repeat("x", 80) })
+	if g.check() == nil {
+		t.Error("the name is too long for the game")
+	}
+	for name, ok := range map[string]bool{"": true, "season {year}": true, "../x": false, "a..b": false, "{x}": false} {
+		if validMapSave(name) != ok {
+			t.Error(name)
+		}
 	}
 	on(mapRule, func(r *ruleState) { r.Options = map[string]int64{"notice": 0} })
 	if g.check() == nil {

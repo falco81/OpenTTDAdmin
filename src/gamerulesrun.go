@@ -34,11 +34,14 @@ type rules struct {
 	named   map[uint32]time.Time // since when somebody has a standard name
 	watched map[uint32]time.Time // since when somebody only watches
 
-	names   nameWatch
-	votes   votes
-	contest contest
-	newMap  mapPlan
-	guests  guests
+	names    nameWatch
+	votes    votes
+	contest  contest
+	newMap   mapPlan
+	mapLife  mapLife
+	server   string // the name given by a rule
+	mapLoads int    // of the game when the life of the map was last looked at, -1 at first
+	guests   guests
 
 	chatMu sync.Mutex
 	warned map[string]*warnings
@@ -1055,7 +1058,7 @@ func (s *server) getRules(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		oops(w, err)
 		return
 	}
-	reply(w, map[string]any{"contest": s.rules.contest.shown(snap), "map": s.rules.plannedMap(), "lang": g.Lang, "rules": list, "own": g.Own, "text": g.text(), "companies": firms, "uses": uses, "log": done})
+	reply(w, map[string]any{"contest": s.rules.contest.shown(snap), "map": s.rules.plannedMap(), "life": s.rules.mapSince(), "no_save": s.noMapSave(g), "lang": g.Lang, "rules": list, "own": g.Own, "text": g.text(), "companies": firms, "uses": uses, "log": done})
 }
 
 func (s *server) postRules(w http.ResponseWriter, r *http.Request, a *Admin) {
@@ -1115,8 +1118,11 @@ func (s *server) postRules(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	err = g.check()
-	if year := g.opt(mapRule, "year"); err == nil && g.on(mapRule) && year > 0 && s.startingYear() >= year {
+	if year := g.opt(mapRule, "year"); err == nil && g.on(mapRule) && g.Rules[mapRule].From == "" && year > 0 && s.startingYear() >= year {
 		err = codeError("rules_map_year")
+	}
+	if err == nil && in.Action == "rule" && in.Key == mapRule && in.Rule.On && s.noMapSave(g) {
+		err = codeError("no_such_save")
 	}
 	if err != nil {
 		messageFail(w, err)
