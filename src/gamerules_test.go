@@ -170,7 +170,7 @@ func TestWarnings(t *testing.T) {
 	}{{0, false}, {59 * time.Minute, false}, {60 * time.Minute, false}, {time.Minute, false}, {59 * time.Minute, true}} {
 		at = at.Add(c.after)
 		if w.add(at, 2, 60) != c.over {
-			t.Errorf("offence %d: count %d", i, w.count)
+			t.Errorf("offence %d: count %d", i, w.Count)
 		}
 	}
 	w = &warnings{}

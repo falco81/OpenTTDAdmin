@@ -473,3 +473,5 @@ mark{background:var(--amber);color:#2b1f00;border-radius:2px;padding:0 1px}
 @media (max-width:1050px){.people-split{grid-template-columns:minmax(0,1fr)}.people{position:static;max-height:none}.people-split>.stack{display:none}.people-split.picked>.stack{display:grid}.people-split.picked>.people{display:none}.person-back{display:grid}}
 @media (max-width:480px){.person-id{grid-template-columns:minmax(0,1fr);gap:4px}.person-id dd{margin-bottom:8px}.found .tl{grid-template-columns:minmax(0,1fr) auto}.found .tl time{grid-column:1/-1}}
 .pad.what{padding-left:36px}.tools input[type=search]{width:100%}
+.msg.trouble{color:var(--bad)}
+.warned{display:inline-flex;flex-wrap:wrap;gap:4px 9px;align-items:center;margin-right:10px}.dots{display:inline-flex;gap:3px}.dots i{width:11px;height:11px;border-radius:50%;border:1px solid var(--bad)}.dots i.on{background:var(--bad)}

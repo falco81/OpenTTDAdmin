@@ -189,6 +189,8 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	if err := s.rules.load(); err != nil {
 		return err
 	}
+	s.rules.loadWarnings()
+	s.rules.loadPenalties()
 	s.history = history{srv: s, here: map[uint32]*visit{}}
 	if err := s.loadRoles(); err != nil {
 		return err

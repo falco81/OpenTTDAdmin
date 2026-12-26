@@ -73,6 +73,7 @@ func (s *server) rememberPlayer(ctx context.Context, c Client) {
 	for _, p := range s.game.snapshot().Clients {
 		if p.ID == c.ID {
 			s.history.identify(p)
+			s.rules.keepOut(ctx, p)
 		}
 	}
 	if res, err := s.db.db.Exec(`INSERT INTO players (pubkey,name,seen) VALUES (?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),seen=VALUES(seen)`, key, c.Name, time.Now().UTC()); err != nil {

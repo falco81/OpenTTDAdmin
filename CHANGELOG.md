@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.15.0 (2026-12-26)
+
+* New rule **Automatic ban**: who is disconnected for rude words or flooding several times is banned, and may come back by
+  itself when the time is up. The number of disconnections, the time in which they count and the length of the ban can be
+  chosen, the text of the rules for players tells about it. Bans are shown on the page Players and can be lifted there
+* The page Players shows the warnings that count now, for example 1 / 2, in the list and on the card of the player, with the
+  time when they are forgotten and a button to reset them. They are kept over a restart of the web interface
+* Warnings about rude words and flooding tell the player how many there are (1/2) and when the next one disconnects
+* The page Chat shows warnings, disconnections by rules and commands in words instead of `bad_words`, and the reason of leaving
+* The page Chat always loads the history, also when something was written before it was opened
+* A disconnection by a rule is always part of the history of the player
+
 ## 1.14.1 (2026-12-26)
 
 * Rules about rude words and flooding forget their warnings after a chosen time without another one, one hour at first.

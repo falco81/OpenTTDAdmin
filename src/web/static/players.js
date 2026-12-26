@@ -2,7 +2,7 @@
 /* Players: everybody who has ever been on the server, with visits, addresses and what they wrote. */
 Object.assign(S, {people: null, person: null, personData: null, personPicked: false, personShow: 'all', peopleTab: 'people', peopleFind: '', peopleWho: 'all', chatFind: '', chatFound: null});
 const NO_KEY = '-', PEOPLE_AT_ONCE = 100;
-const SPOKEN = ['chat', 'team', 'private', 'admin_private', 'admin_company'], TROUBLE = ['kicked', 'rule_kick', 'rule_warned', 'command'];
+const SPOKEN = ['chat', 'team', 'private', 'admin_private', 'admin_company'], TROUBLE = ['kicked', 'rule_kick', 'rule_warned', 'rule_ban', 'command'];
 const BAD_ENDS = ['kicked', 'cheat', 'commands'];
 const ROLE_KINDS = ['admin', 'moderator', 'trusted'];
 
@@ -10,6 +10,11 @@ const clientOf = (key) => (key && key !== NO_KEY ? S.clients.filter((c) => c.key
 const personOf = (key) => S.people && S.people.players.find((p) => p.key === key);
 const personName = (p) => (p.key === NO_KEY ? t('pl_unknown') : p.name || t('pl_unnamed'));
 const roleTag = (role) => (role ? h('span', {class: 'tag role ' + role}, icon(role === 'admin' ? 'admins' : role === 'moderator' ? 'chat' : 'check'), t('role_' + role)) : null);
+const warningsOf = (p) => p.warnings.filter((w) => !w.until || new Date(w.until) > new Date());
+const warnTag = (p) => { const l = warningsOf(p), w = l.sort((a, b) => b.count / b.of - a.count / a.of)[0]; return w ? h('span', {class: 'tag bad', title: l.map((x) => `${t('grn_' + x.rule)}: ${x.count} / ${x.of}`).join(', ')}, `! ${w.count} / ${w.of}`) : null; };
+const banOf = (p) => (p.key === NO_KEY ? null : S.people.bans.find((b) => b.key === p.key));
+const banUntil = (b) => (b.until ? t('pl_banned_until', when(b.until)) : t('pl_banned_ever'));
+const unbanKey = (key) => act(async () => { await postPeople({action: 'unban', key}, 'unbanned'); });
 function ago(d) {
   const s = (Date.now() - new Date(d)) / 1000, f = new Intl.RelativeTimeFormat(locale(), {numeric: 'auto', style: 'short'});
   return s < 3600 ? f.format(-Math.max(1, Math.round(s / 60)), 'minute') : s < 86400 ? f.format(-Math.round(s / 3600), 'hour') : s < 30 * 86400 ? f.format(-Math.round(s / 86400), 'day') : new Date(d).toLocaleDateString(locale(), {dateStyle: 'medium'});
@@ -56,7 +61,7 @@ async function postPeople(body, done) { await api('players', body); toast(t(done
 
 function filteredPeople() {
   const q = S.peopleFind.trim().toLowerCase();
-  return S.people.players.filter((p) => (S.peopleWho === 'online' ? clientOf(p.key).length : S.peopleWho === 'role' ? p.role : S.peopleWho === 'note' ? p.note : true)
+  return S.people.players.filter((p) => (S.peopleWho === 'online' ? clientOf(p.key).length : S.peopleWho === 'role' ? p.role : S.peopleWho === 'note' ? p.note : S.peopleWho === 'warned' ? warningsOf(p).length : true)
     && (!q || p.names.some((n) => n.toLowerCase().includes(q)) || p.ips.some((i) => i.toLowerCase().includes(q)) || p.key.toLowerCase().startsWith(q) || p.note.toLowerCase().includes(q)))
     .sort((a, b) => (clientOf(b.key).length ? 1 : 0) - (clientOf(a.key).length ? 1 : 0) || new Date(b.last) - new Date(a.last));
 }
@@ -105,15 +110,15 @@ function personItems(p) {
 function peopleList() {
   const all = S.people.players, list = filteredPeople(), limit = S.shown.people || PEOPLE_AT_ONCE;
   const find = h('input', {type: 'search', id: 'people-find', placeholder: t('pl_find'), 'aria-label': t('pl_find'), value: S.peopleFind, autocomplete: 'off', oninput: (e) => { S.peopleFind = e.target.value; const p = e.target.selectionStart; drawView(); $('people-find').focus(); $('people-find').setSelectionRange(p, p); }});
-  const count = {all: all.length, online: all.filter((p) => clientOf(p.key).length).length, role: all.filter((p) => p.role).length, note: all.filter((p) => p.note).length};
+  const count = {all: all.length, online: all.filter((p) => clientOf(p.key).length).length, role: all.filter((p) => p.role).length, note: all.filter((p) => p.note).length, warned: all.filter((p) => warningsOf(p).length).length};
   const row = (p) => {
     const c = clientOf(p.key)[0];
     return h('li', {}, h('button', {type: 'button', class: 'person', 'aria-pressed': String(p.key === S.person), 'data-focus': 'person-' + p.key, onclick: act(() => pickPerson(p.key)), oncontextmenu: contextMenu(() => personItems(p))}, face(p),
-      h('span', {class: 'who'}, h('span', {class: 'line'}, h('b', {}, personName(p)), roleTag(p.role)), h('span', {class: 'soft hint'}, c ? companyName(c.company) : t('last_seen', ago(p.last)))),
+      h('span', {class: 'who'}, h('span', {class: 'line'}, h('b', {}, personName(p)), roleTag(p.role), banOf(p) ? h('span', {class: 'tag bad'}, t('pl_banned')) : warnTag(p)), h('span', {class: 'soft hint'}, c ? companyName(c.company) : t('last_seen', ago(p.last)))),
       h('span', {class: 'soft hint side'}, p.web || c && c.web ? t('web_client') : p.ip, h('span', {}, p.lines ? t('pl_lines_n', num(p.lines)) : ''))));
   };
   return h('section', {class: 'sheet people'}, h('div', {class: 'people-top'}, find,
-    h('div', {class: 'chips'}, ['all', 'online', 'role', 'note'].map((k) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(S.peopleWho === k), 'data-focus': 'who-' + k, onclick: () => { S.peopleWho = k; drawView(); }}, t('pl_who_' + k), h('span', {class: 'soft'}, num(count[k])))))),
+    h('div', {class: 'chips'}, ['all', 'online', 'warned', 'role', 'note'].map((k) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(S.peopleWho === k), 'data-focus': 'who-' + k, onclick: () => { S.peopleWho = k; drawView(); }}, t('pl_who_' + k), h('span', {class: 'soft'}, num(count[k])))))),
   list.length ? h('ul', {class: 'people-list', id: 'people-list'}, list.slice(0, limit).map(row), list.length > limit ? h('li', {class: 'empty'}, button(t('show_all', num(list.length)), () => { S.shown.people = 1e9; drawView(); }, 'small')) : null) : h('div', {class: 'empty'}, t(all.length ? 'pl_none_found' : 'pl_none')));
 }
 
@@ -121,8 +126,7 @@ function peopleList() {
 function lineOf(m, p) {
   const spoken = SPOKEN.includes(m.kind), trouble = TROUBLE.includes(m.kind), mine = m.kind.startsWith('admin');
   const tag = {private: 'pl_to_server', admin_private: 'c_private', team: 'c_team', admin_company: 'c_team'}[m.kind];
-  let text = m.text;
-  if (!spoken) text = m.kind === 'rename' ? `${t('c_rename')}: ${m.author} → ${m.text}` : m.kind === 'company' ? `${t('c_company')} ${companyName(m.company)}` : m.kind === 'rule_warned' || m.kind === 'rule_kick' ? `${t('pl_' + m.kind)}: ${t('grn_' + m.text)}` : m.kind === 'command' ? `${t('pl_command')} ${m.text}` : t('c_' + m.kind) + (m.kind === 'money' && m.text ? ': ' + m.text : '');
+  const text = spoken ? m.text : m.kind === 'rename' ? `${t('c_rename')}: ${m.author} → ${m.text}` : eventText(m);
   return h('div', {class: 'tl' + (spoken ? '' : ' event') + (trouble ? ' trouble' : '') + (mine ? ' mine' : ''), oncontextmenu: contextMenu(() => [clock(m.time), [t('copy_message'), () => copyText(`${when(m.time)} ${m.author}: ${m.text}`)], [t('delete'), () => deleteLine(m), 'bad']])},
     h('time', {datetime: m.time}, clock(m.time)), h('span', {}, mine || spoken && p && m.author !== p.name ? [h('b', {}, m.author), ' '] : null, tag ? [h('span', {class: 'tag'}, t(tag)), ' '] : null, text),
     h('button', {class: 'icon tl-x', type: 'button', title: t('delete'), 'aria-label': t('delete'), 'data-focus': 'line-' + m.id, onclick: act(() => deleteLine(m))}, icon('close')));
@@ -171,6 +175,8 @@ function personCard() {
   h('div', {class: 'person-facts'}, fact('pl_first', p.visits ? when(p.first) : '–'), fact('pl_visits', num(p.visits)), fact('pl_time', p.visits ? duration(p.seconds) : '–'), fact('pl_lines', num(p.lines))),
   !known ? h('div', {class: 'pad soft'}, t('pl_unknown_help')) : h('dl', {class: 'person-id'}, h('dt', {}, t('player_key')), h('dd', {}, keyText(p.key, 'person')), other.length ? [h('dt', {}, t('pl_names')), h('dd', {class: 'row'}, other.map((n) => h('span', {class: 'tag'}, n)))] : null,
     d && d.access.length ? [h('dt', {}, t('pl_access')), h('dd', {class: 'row'}, d.access.map((a) => h('button', {type: 'button', class: 'chip', onclick: () => pickCompany(a.id)}, companyTag(a.id), a.temporary ? h('span', {class: 'tag temporary'}, t('key_temporary')) : null)))] : null,
+    banOf(p) ? [h('dt', {}, t('pl_ban')), h('dd', {class: 'row'}, h('span', {class: 'tag bad'}, banUntil(banOf(p))), h('span', {class: 'soft hint'}, t('grn_' + banOf(p).rule)), button(t('unban'), unbanKey(p.key), 'small', {'data-focus': 'unban'}))] : null,
+    warningsOf(p).length ? [h('dt', {}, t('pl_warnings')), h('dd', {class: 'row'}, warningsOf(p).map((w) => h('span', {class: 'warned'}, t('grn_' + w.rule), h('span', {class: 'dots', role: 'img', 'aria-label': `${w.count} / ${w.of}`}, Array.from({length: w.of}, (_, i) => h('i', {class: i < w.count ? 'on' : ''}))), h('b', {}, `${w.count} / ${w.of}`), h('span', {class: 'soft hint'}, w.rule === 'auto_ban' ? (w.count === w.of - 1 ? t('pl_warn_ban') + ' ' : '') : w.count >= w.of ? t('pl_warn_last') + ' ' : '', w.until ? t('pl_warn_until', new Date(w.until) - Date.now() < 86400000 ? clock(w.until) : when(w.until)) : t('pl_warn_never')))), button(t('pl_pardon'), act(() => postPeople({action: 'pardon', key: p.key}, 'pl_pardoned')), 'small', {'data-focus': 'pardon'}))] : null,
     h('dt', {}, t('pl_note')), h('dd', {class: 'row'}, h('span', {class: 'note-text' + (p.note ? '' : ' soft')}, p.note || t('pl_no_note')), button(t('edit'), act(() => editNote(p)), 'small', {'data-focus': 'pn'})))),
   d ? h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('pl_addresses'))), addresses(p, d)) : null,
   d ? timeline(p, d) : h('section', {class: 'sheet'}, h('div', {class: 'empty'}, t('loading'))));
@@ -191,8 +197,10 @@ function banList() {
   const unban = (b) => act(async () => { await api('action', {action: 'unban', value: b.index}); await loadPlayers(); drawView(); }, 'unbanned');
   const add = act(async () => { const r = await ask({title: t('pl_ban_new'), help: t('pl_ban_new_help'), ok: t('ban'), bad: true, fields: [h('label', {class: 'field'}, t('address'), h('input', {name: 'ip', required: true, maxlength: '45', placeholder: '203.0.113.7'})), reasonField()]}); if (!r) return; await api('action', {action: 'ban_address', value: r.ip.trim(), text: r.text}); toast(t('banned')); await loadPlayers(); drawView(); });
   const names = (b) => S.people.players.filter((p) => p.ips.includes(b.address));
+  const auto = (b) => S.people.bans.find((x) => x.address && x.ip === b.address);
+  const byKey = S.people.bans.filter((x) => !x.address).map((x) => h('tr', {}, h('td', {class: 'nowrap'}, h('span', {class: 'soft'}, t('pl_ban_key'))), h('td', {}, h('div', {class: 'row'}, h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(x.key))}, x.name), h('span', {class: 'soft hint'}, banUntil(x)))), h('td', {class: 'num'}, button(t('unban'), unbanKey(x.key), 'small'))));
   return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('bans')), S.game.connected ? button(t('pl_ban_new'), add, 'small') : null),
-    S.bans && S.bans.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, S.bans.map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {class: 'nowrap'}, h('code', {}, b.address)), h('td', {}, h('div', {class: 'row'}, names(b).map((p) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(p.key))}, personName(p))))), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans')));
+    S.bans && S.bans.length || byKey.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, byKey, (S.bans || []).map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {class: 'nowrap'}, h('code', {}, b.address)), h('td', {}, h('div', {class: 'row'}, names(b).map((p) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(p.key))}, personName(p))), auto(b) ? h('span', {class: 'soft hint'}, banUntil(auto(b))) : null)), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans')));
 }
 function storage() {
   const d = S.people, days = h('select', {'aria-label': t('pl_keep'), 'data-focus': 'keep', onchange: (e) => { const n = +e.target.value; act(async () => {

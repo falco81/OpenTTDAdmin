@@ -337,7 +337,7 @@ function refreshView() {
 async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
-    players: loadPlayers, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
+    players: loadPlayers, settings: loadSettings, chat: loadChat,
     saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: loadRules, mods: loadMods
   }[v];
   if (!need) return;
@@ -446,14 +446,24 @@ const playerItems = (c) => [c.name, [t('write'), () => players.write(c)], S.comp
   companyById(c.company) ? [t('open_company', companyName(c.company)), () => pickCompany(c.company)] : false, c.key ? [t('copy_key'), () => copyText(c.key)] : false, c.web ? false : [t('copy_address'), () => copyText(c.ip)], null, [t('kick'), () => players.kick(c), 'bad'], c.web ? false : [t('ban'), () => players.ban(c), 'bad']];
 
 /* ---- chat ---- */
-async function loadChat() { const d = await api('chat'); S.chat = d.reverse(); S.chatEnd = d.length < 100; if (S.view === 'chat') refreshView(); }
+async function loadChat() { const d = await api('chat'), last = d.length ? d[0].id : 0; S.chat = d.slice().reverse().concat(S.chat.filter((m) => m.id > last)); S.chatEnd = d.length < 100; if (S.view === 'chat') refreshView(); }
+/** What happened to a player, in words. */
+function eventText(m) {
+  if (m.kind === 'rename') return t('c_rename') + ': ' + m.text;
+  if (m.kind === 'company') return t('c_company') + ' ' + (m.company ? companyName(m.company) : '');
+  if (m.kind === 'command') return t('pl_command') + ' ' + m.text;
+  if (m.kind === 'rule_ban') return m.text === '∞' ? t('c_ban_ever') : t('c_ban_until', when(m.text.replace(' ', 'T')));
+  if (m.kind.startsWith('rule_')) { const [rule, count] = m.text.split(' '); return t(m.kind === 'rule_kick' ? 'c_rule_kick' : 'c_rule_warned', t('grn_' + rule)) + (count ? ' (' + count.replace('/', ' / ') + ')' : ''); }
+  if (m.kind === 'leave' && m.text) return t('c_leave') + (TEXT['end_' + m.text] ? ': ' + t('end_' + m.text) : '');
+  return t('c_' + m.kind) + (m.kind === 'money' && m.text ? ': ' + m.text : '');
+}
 function chatLine(m) {
-  const event = ['join', 'leave', 'rename', 'spectate', 'company', 'newcompany', 'kicked', 'money'].includes(m.kind);
+  const event = ['join', 'leave', 'rename', 'spectate', 'company', 'newcompany', 'kicked', 'money', 'rule_warned', 'rule_kick', 'rule_ban', 'command'].includes(m.kind);
   const today = new Date(m.time).toDateString() === new Date().toDateString();
   const tag = {private: 'c_private', admin_private: 'c_private', team: 'c_team', admin_company: 'c_team'}[m.kind];
   const who = S.clients.find((c) => c.name === m.author);
-  return h('div', {oncontextmenu: contextMenu(() => (who ? [...playerItems(who), null] : [m.author]).concat([[t('copy_message'), () => copyText(m.text)]])), class: 'msg' + (event ? ' event' : '') + (m.kind.startsWith('admin') ? ' mine' : '')}, h('time', {}, today ? clock(m.time) : when(m.time)),
-    h('span', {}, h('b', {}, m.author), ' ', tag ? [h('span', {class: 'tag'}, t(tag) + (m.kind === 'admin_company' || m.kind === 'team' ? ': ' + companyName(m.company) : '')), ' '] : null, event ? t('c_' + m.kind) + (m.kind === 'rename' ? ': ' + m.text : m.kind === 'company' && m.company ? ' ' + companyName(m.company) : '') : m.text));
+  return h('div', {oncontextmenu: contextMenu(() => (who ? [...playerItems(who), null] : [m.author]).concat([[t('copy_message'), () => copyText(m.text)]])), class: 'msg' + (event ? ' event' : '') + (m.kind.startsWith('rule_') ? ' trouble' : '') + (m.kind.startsWith('admin') ? ' mine' : '')}, h('time', {}, today ? clock(m.time) : when(m.time)),
+    h('span', {}, h('b', {}, m.author), ' ', tag ? [h('span', {class: 'tag'}, t(tag) + (m.kind === 'admin_company' || m.kind === 'team' ? ': ' + companyName(m.company) : '')), ' '] : null, event ? eventText(m) : m.text));
 }
 function appendChat(m) { const b = $('chat-lines'); if (!b) return; const e = b.querySelector('.empty'); if (e) e.remove(); const end = b.scrollTop + b.clientHeight > b.scrollHeight - 40; b.append(chatLine(m)); if (end) b.scrollTop = b.scrollHeight; }
 PAGES.chat = () => {

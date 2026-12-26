@@ -36,6 +36,8 @@ type rules struct {
 
 	chatMu sync.Mutex
 	warned map[string]*warnings
+	penal  penalties
+	turned uint32 // the last client that was turned away
 	spoke  map[uint32][]time.Time
 }
 
@@ -141,12 +143,13 @@ func (r *rules) said(en, cs string) []string {
 }
 
 func (r *rules) kick(ctx context.Context, c Client, rule, en, cs string) {
+	visit := r.srv.history.visitOf(c) // it is over as soon as the player is gone
 	if _, err := r.srv.game.rcon(ctx, fmt.Sprintf("kick %d %s", c.ID, quote(strings.Join(r.said(en, cs), " / ")))); err != nil {
 		log.Printf("rules: %v", err)
 		return
 	}
 	r.note("rule_kick", "%s: %s", rule, c.Name)
-	r.srv.history.add("rule_kick", c, rule)
+	r.srv.history.store(ChatMessage{Kind: "rule_kick", Author: c.Name, Company: c.Company, Text: rule, visit: visit})
 }
 
 /* ---- the loop ---- */
@@ -182,6 +185,7 @@ func (r *rules) look(ctx context.Context, s Snapshot, now time.Time) error {
 		r.known, r.born = map[string]bool{}, map[string]time.Time{}
 		r.named, r.watched = map[uint32]time.Time{}, map[uint32]time.Time{}
 	}
+	r.release(ctx, now)
 	// Companies arrive one after another, and players need a while to come back after a load.
 	if now.Sub(r.since) < 10*time.Second {
 		for _, c := range s.Companies {
@@ -655,6 +659,110 @@ func (r *rules) remove(ctx context.Context, c openCompany, empty bool) error {
 /* ---- chat ---- */
 
 // chat looks at a message of a player.
+const warningsOption = "rule_warnings"
+
+// warnsBefore is how many warnings come before the disconnection.
+func (g *gameRules) warnsBefore(rule string) int {
+	if rule == "flood" {
+		return 1
+	}
+	return int(g.num(rule))
+}
+
+// saveWarnings keeps the warnings over a restart and drops the forgotten ones. chatMu is held.
+func (r *rules) saveWarnings(g *gameRules, now time.Time) {
+	for k, w := range r.warned {
+		if w.over(now, g.Rules[w.Rule].Forget) {
+			delete(r.warned, k)
+		}
+	}
+	b, err := json.Marshal(r.warned)
+	if err == nil {
+		err = r.srv.db.setOption(warningsOption, string(b))
+	}
+	if err != nil {
+		log.Printf("rules: %v", err)
+	}
+}
+
+func (r *rules) loadWarnings() {
+	text, err := r.srv.db.option(warningsOption)
+	if err != nil || text == "" {
+		return
+	}
+	list := map[string]*warnings{}
+	if err := json.Unmarshal([]byte(text), &list); err != nil {
+		log.Printf("rules: %v", err)
+		return
+	}
+	for k, w := range list {
+		if w != nil {
+			r.warned[k] = w
+		}
+	}
+}
+
+// pardon forgets the warnings of a player, of everybody without a key.
+func (r *rules) pardon(key string) {
+	g := r.current()
+	r.chatMu.Lock()
+	defer r.chatMu.Unlock()
+	for k, w := range r.warned {
+		if key == "" || w.Who == key {
+			delete(r.warned, k)
+		}
+	}
+	for id := range r.penal.Strikes {
+		if key == "" || id == key {
+			delete(r.penal.Strikes, id)
+		}
+	}
+	r.saveWarnings(g, time.Now())
+	r.savePenalties(g, time.Now())
+}
+
+type shownWarning struct {
+	Rule  string     `json:"rule"`
+	Count int        `json:"count"`
+	Of    int        `json:"of"`
+	Until *time.Time `json:"until"` // nothing when they are never forgotten
+}
+
+// warningsNow lists the warnings that count, by the key of the player.
+func (r *rules) warningsNow() map[string][]shownWarning {
+	g, now, out := r.current(), time.Now(), map[string][]shownWarning{}
+	r.chatMu.Lock()
+	defer r.chatMu.Unlock()
+	for _, w := range r.warned {
+		forget := g.Rules[w.Rule].Forget
+		if !g.on(w.Rule) || w.over(now, forget) {
+			continue
+		}
+		of := g.warnsBefore(w.Rule)
+		if of == 0 {
+			continue
+		}
+		x := shownWarning{Rule: w.Rule, Count: min(w.Count, of), Of: of}
+		if forget > 0 {
+			t := w.Last.Add(time.Duration(forget) * time.Minute).UTC()
+			x.Until = &t
+		}
+		out[w.Who] = append(out[w.Who], x)
+	}
+	if s := g.Rules[banRule]; s.On {
+		for id, l := range r.penal.Strikes {
+			if l = recentStrikes(l, s.Within, now); len(l) > 0 {
+				t := l[0].AddDate(0, 0, int(s.Within)).UTC()
+				out[id] = append(out[id], shownWarning{Rule: banRule, Count: len(l), Of: int(s.Number), Until: &t})
+			}
+		}
+	}
+	for _, l := range out {
+		slices.SortFunc(l, func(a, b shownWarning) int { return strings.Compare(b.Rule, a.Rule) })
+	}
+	return out
+}
+
 func (r *rules) chat(m ChatMessage) {
 	g := r.current()
 	if m.client <= 1 || m.Kind != "chat" && m.Kind != "team" && m.Kind != "private" || !g.on("bad_words") && !g.on("flood") {
@@ -679,19 +787,27 @@ func (r *rules) chat(m ChatMessage) {
 	}
 	r.spoke[who.ID] = recent
 	bad := g.on("bad_words") && rude(m.Text, g.Rules["bad_words"].Words)
-	rule, allowed := "bad_words", int(g.num("bad_words"))
+	rule := "bad_words"
 	if !bad {
-		rule, allowed = "flood", 1
+		rule = "flood"
 	}
-	key := rule + who.Key + who.IP
-	over := false
+	allowed := g.warnsBefore(rule)
+	id := who.Key
+	if id == "" {
+		id = who.IP
+	}
+	key := rule + " " + id
+	over, count := false, 0
 	if bad || flood {
 		if r.warned[key] == nil {
-			r.warned[key] = &warnings{}
+			r.warned[key] = &warnings{Rule: rule, Who: id}
 		}
-		if over = r.warned[key].add(now, allowed, g.Rules[rule].Forget); over {
+		if over = r.warned[key].add(now, allowed, g.Rules[rule].Forget); !over {
+			count = r.warned[key].Count
+		} else {
 			delete(r.warned, key)
 		}
+		r.saveWarnings(g, now)
 	}
 	if len(r.spoke) > 1000 {
 		clear(r.spoke)
@@ -708,12 +824,16 @@ func (r *rules) chat(m ChatMessage) {
 			en, cs = "Please do not flood the chat.", "Prosím nezahlcuj chat."
 		}
 		if over {
-			r.kick(ctx, who, rule, en, cs)
+			r.punish(ctx, who, rule, en, cs)
 			return
 		}
-		r.tell(who.ID, en+" Next time you may be disconnected.", cs+" Příště tě server může odpojit.")
+		if count == allowed {
+			en, cs = en+" Next time the server disconnects you.", cs+" Příště tě server odpojí."
+		}
+		of := fmt.Sprintf("%d/%d", count, allowed)
+		r.tell(who.ID, en+" Warning "+of+".", cs+" Upozornění "+of+".")
 		r.note("rule_warned", "%s: %s", rule, who.Name)
-		r.srv.history.add("rule_warned", who, rule)
+		r.srv.history.add("rule_warned", who, rule+" "+of)
 	}()
 }
 

@@ -466,6 +466,11 @@ func (s *server) postAction(w http.ResponseWriter, r *http.Request, a *Admin) {
 			return
 		}
 		cmd = "unban " + in.Value
+		if ip := s.bannedAddress(r.Context(), in.Value); ip != "" {
+			// An automatic ban of this address ends as a whole, with its key.
+			cmd = "unban " + ip
+			defer s.rules.lift(context.WithoutCancel(r.Context()), func(b *autoBan) bool { return b.Address && b.IP == ip })
+		}
 	case "move":
 		if !validCompany && in.Company != spectator {
 			fail(w, http.StatusBadRequest, "bad_request")

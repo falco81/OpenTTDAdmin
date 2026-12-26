@@ -32,6 +32,7 @@ type ruleDef struct {
 	Words   bool    `json:"takes_words,omitempty"`
 	Danger  bool    `json:"danger,omitempty"` // it deletes companies
 	Warns   bool    `json:"warns,omitempty"`  // warnings come first
+	Bans    bool    `json:"bans,omitempty"`   // it bans players
 	Script  bool    `json:"script,omitempty"` // it needs editing switched on
 	english string
 	czech   string
@@ -74,6 +75,8 @@ var ruleDefs = []ruleDef{
 		czech: "V chatu žádná sprostá slova. Kdo nepřestane, toho server odpojí."},
 	{Key: "flood", Group: "chat", Warns: true, Number: []int64{6, 3, 50}, Unit: "count", english: "Do not flood the chat. The server disconnects who does not stop.",
 		czech: "Nezahlcuj chat. Kdo nepřestane, toho server odpojí."},
+	{Key: "auto_ban", Group: "chat", Bans: true, Number: []int64{3, 1, 20}, Unit: "count", english: "Who gets disconnected by these rules {n}× within {within} is banned {ban}.",
+		czech: "Koho tahle pravidla odpojí {n}× za {within}, dostane ban {ban}."},
 }
 
 // commonRudeWords is what the administrator starts with. Accents do not matter. Endings are left open
@@ -101,6 +104,8 @@ type ruleState struct {
 	Words  string `json:"words,omitempty"`
 	Text   string `json:"text,omitempty"`   // instead of the standard sentence
 	Forget int64  `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
+	Within int64  `json:"within,omitempty"` // days in which disconnections count together
+	Length int64  `json:"length,omitempty"` // days of a ban, -1 for good
 }
 
 type ownRule struct {
@@ -112,18 +117,25 @@ const forgetMinutes = 60
 
 // warnings of one player for one rule.
 type warnings struct {
-	count int
-	last  time.Time
+	Rule  string    `json:"rule"`
+	Who   string    `json:"who"` // public key, or the address of somebody without one
+	Count int       `json:"count"`
+	Last  time.Time `json:"last"`
+}
+
+// over tells whether the warnings no longer count.
+func (w *warnings) over(now time.Time, forget int64) bool {
+	return forget > 0 && now.Sub(w.Last) >= time.Duration(forget)*time.Minute
 }
 
 // add counts another offence and tells whether it is one too many. Offences that came long after
 // the previous one start from the beginning.
 func (w *warnings) add(now time.Time, allowed int, forget int64) bool {
-	if forget > 0 && now.Sub(w.last) >= time.Duration(forget)*time.Minute {
-		w.count = 0
+	if w.over(now, forget) {
+		w.Count = 0
 	}
-	w.count, w.last = w.count+1, now
-	return w.count > allowed
+	w.Count, w.Last = w.Count+1, now
+	return w.Count > allowed
 }
 
 type gameRules struct {
@@ -151,6 +163,12 @@ func parseRules(text string) (*gameRules, error) {
 		if d.Warns && r.Forget == 0 {
 			r.Forget = forgetMinutes
 		}
+		if d.Bans && r.Within == 0 {
+			r.Within = withinDays
+		}
+		if d.Bans && r.Length == 0 {
+			r.Length = banDays
+		}
 		all[d.Key] = r
 	}
 	g.Rules = all
@@ -174,6 +192,19 @@ func (g *gameRules) check() error {
 			r.Number = 0
 		} else if r.Number < d.Number[1] || r.Number > d.Number[2] {
 			return codeError("msg_number")
+		}
+		if !d.Bans {
+			r.Within, r.Length = 0, 0
+		} else {
+			if r.Within == 0 {
+				r.Within = withinDays
+			}
+			if r.Length == 0 {
+				r.Length = banDays
+			}
+			if r.Within < 1 || r.Within > 365 || r.Length < -1 || r.Length > 3650 {
+				return codeError("bad_value")
+			}
 		}
 		if !d.Warns {
 			r.Forget = 0
@@ -250,7 +281,8 @@ func (d *ruleDef) sentence(r ruleState, lang string) string {
 	if r.Text != "" {
 		s = r.Text
 	}
-	return strings.NewReplacer("{n}", amount(r.Number, d.Unit, lang, false), "{n:for}", amount(r.Number, d.Unit, lang, true)).Replace(s)
+	return strings.NewReplacer("{n}", amount(r.Number, d.Unit, lang, false), "{n:for}", amount(r.Number, d.Unit, lang, true),
+		"{within}", amount(r.Within, "days", lang, false), "{ban}", banLength(r.Length, lang)).Replace(s)
 }
 
 // useful tells rules that only mean something together with another one.
@@ -258,6 +290,8 @@ func (g *gameRules) useful(key string) bool {
 	switch key {
 	case "protect_rich":
 		return g.on("away_delete") || g.on("empty_delete")
+	case banRule:
+		return g.on("bad_words") || g.on("flood")
 	case "away_claim":
 		return g.on("away_open") || g.on("full_open")
 	}
