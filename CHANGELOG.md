@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.1 (2026-12-26)
+
+* Automatic ban: choose which disconnections count: rude words, flooding the chat, the name Player and long watching. The first
+  two are chosen at first. The text for players names those that are on
+
 ## 1.15.0 (2026-12-26)
 
 * New rule **Automatic ban**: who is disconnected for rude words or flooding several times is banned, and may come back by

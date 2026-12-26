@@ -75,8 +75,8 @@ var ruleDefs = []ruleDef{
 		czech: "V chatu žádná sprostá slova. Kdo nepřestane, toho server odpojí."},
 	{Key: "flood", Group: "chat", Warns: true, Number: []int64{6, 3, 50}, Unit: "count", english: "Do not flood the chat. The server disconnects who does not stop.",
 		czech: "Nezahlcuj chat. Kdo nepřestane, toho server odpojí."},
-	{Key: "auto_ban", Group: "chat", Bans: true, Number: []int64{3, 1, 20}, Unit: "count", english: "Who gets disconnected by these rules {n}× within {within} is banned {ban}.",
-		czech: "Koho tahle pravidla odpojí {n}× za {within}, dostane ban {ban}."},
+	{Key: "auto_ban", Group: "chat", Bans: true, Number: []int64{3, 1, 20}, Unit: "count", english: "Who gets disconnected for {for} {n}× within {within} is banned {ban}.",
+		czech: "Koho server odpojí za {for} {n}× za {within}, dostane ban {ban}."},
 }
 
 // commonRudeWords is what the administrator starts with. Accents do not matter. Endings are left open
@@ -99,13 +99,14 @@ func ruleDefOf(key string) *ruleDef {
 }
 
 type ruleState struct {
-	On     bool   `json:"on"`
-	Number int64  `json:"number"`
-	Words  string `json:"words,omitempty"`
-	Text   string `json:"text,omitempty"`   // instead of the standard sentence
-	Forget int64  `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
-	Within int64  `json:"within,omitempty"` // days in which disconnections count together
-	Length int64  `json:"length,omitempty"` // days of a ban, -1 for good
+	On     bool     `json:"on"`
+	Number int64    `json:"number"`
+	Words  string   `json:"words,omitempty"`
+	Text   string   `json:"text,omitempty"`   // instead of the standard sentence
+	Forget int64    `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
+	Within int64    `json:"within,omitempty"` // days in which disconnections count together
+	Length int64    `json:"length,omitempty"` // days of a ban, -1 for good
+	Counts []string `json:"counts"`           // rules whose disconnections lead to a ban
 }
 
 type ownRule struct {
@@ -163,6 +164,9 @@ func parseRules(text string) (*gameRules, error) {
 		if d.Warns && r.Forget == 0 {
 			r.Forget = forgetMinutes
 		}
+		if d.Bans && r.Counts == nil {
+			r.Counts = []string{"bad_words", "flood"}
+		}
 		if d.Bans && r.Within == 0 {
 			r.Within = withinDays
 		}
@@ -194,13 +198,25 @@ func (g *gameRules) check() error {
 			return codeError("msg_number")
 		}
 		if !d.Bans {
-			r.Within, r.Length = 0, 0
+			r.Within, r.Length, r.Counts = 0, 0, nil
 		} else {
 			if r.Within == 0 {
 				r.Within = withinDays
 			}
 			if r.Length == 0 {
 				r.Length = banDays
+			}
+			if r.Counts == nil {
+				r.Counts = []string{"bad_words", "flood"}
+			}
+			counts := []string{}
+			for _, o := range offences {
+				if slices.Contains(r.Counts, o.key) {
+					counts = append(counts, o.key)
+				}
+			}
+			if r.Counts = counts; len(counts) == 0 {
+				return codeError("rules_counts")
 			}
 			if r.Within < 1 || r.Within > 365 || r.Length < -1 || r.Length > 3650 {
 				return codeError("bad_value")
@@ -282,7 +298,7 @@ func (d *ruleDef) sentence(r ruleState, lang string) string {
 		s = r.Text
 	}
 	return strings.NewReplacer("{n}", amount(r.Number, d.Unit, lang, false), "{n:for}", amount(r.Number, d.Unit, lang, true),
-		"{within}", amount(r.Within, "days", lang, false), "{ban}", banLength(r.Length, lang)).Replace(s)
+		"{within}", amount(r.Within, "days", lang, false), "{ban}", banLength(r.Length, lang), "{for}", offenceNames(r.Counts, lang)).Replace(s)
 }
 
 // useful tells rules that only mean something together with another one.
@@ -291,7 +307,7 @@ func (g *gameRules) useful(key string) bool {
 	case "protect_rich":
 		return g.on("away_delete") || g.on("empty_delete")
 	case banRule:
-		return g.on("bad_words") || g.on("flood")
+		return len(g.counted()) > 0
 	case "away_claim":
 		return g.on("away_open") || g.on("full_open")
 	}
@@ -309,6 +325,9 @@ func (g *gameRules) lines(lang string) []string {
 		for i := range ruleDefs {
 			d := &ruleDefs[i]
 			if r := g.Rules[d.Key]; r.On && (d.Group == "words") == words && g.useful(d.Key) {
+				if d.Bans {
+					r.Counts = g.counted()
+				}
 				add(d.sentence(r, lang))
 			}
 		}

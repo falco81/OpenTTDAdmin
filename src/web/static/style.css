@@ -475,3 +475,4 @@ mark{background:var(--amber);color:#2b1f00;border-radius:2px;padding:0 1px}
 .pad.what{padding-left:36px}.tools input[type=search]{width:100%}
 .msg.trouble{color:var(--bad)}
 .warned{display:inline-flex;flex-wrap:wrap;gap:4px 9px;align-items:center;margin-right:10px}.dots{display:inline-flex;gap:3px}.dots i{width:11px;height:11px;border-radius:50%;border:1px solid var(--bad)}.dots i.on{background:var(--bad)}
+.offences{border:0;margin:0;padding:0;min-width:0}.offences legend{padding:0;margin-bottom:7px}dialog .offences .row{justify-content:flex-start}

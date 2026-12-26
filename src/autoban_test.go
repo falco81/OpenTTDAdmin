@@ -45,6 +45,23 @@ func TestBanRule(t *testing.T) {
 	if err := g.check(); err != nil || !strings.Contains(g.text(), "within 30 days is banned for good.") {
 		t.Error(err, g.text())
 	}
+	x.Counts = []string{"spectators", "real_name", "nonsense"}
+	g.Rules["auto_ban"] = x
+	if err := g.check(); err != nil || strings.Contains(g.text(), "banned") {
+		t.Error("none of the chosen rules is on", err, g.text())
+	}
+	for _, k := range []string{"real_name", "spectators"} {
+		g.Rules[k] = ruleState{On: true, Number: 5}
+	}
+	if !strings.Contains(g.text(), "disconnected for the name Player or only watching 3×") {
+		t.Error(g.text())
+	}
+	x.Counts = []string{}
+	g.Rules["auto_ban"] = x
+	if g.check() == nil {
+		t.Error("nothing to count")
+	}
+	x.Counts = []string{"flood"}
 	x.Length = -5
 	g.Rules["auto_ban"] = x
 	if g.check() == nil {

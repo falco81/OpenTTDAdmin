@@ -8,9 +8,11 @@ async function rulesDo(body) {
 const withValue = (fn) => (v) => act(() => fn(v))();
 const FORGET = [5, 15, 30, 60, 180, 720, 1440, 10080, 43200, -1];
 const BAN_WITHIN = [1, 7, 14, 30, 90, 180, 365], BAN_LENGTH = [1, 3, 7, 14, 30, 60, 90, 180, 365, -1];
+const OFFENCES = ['bad_words', 'flood', 'real_name', 'spectators'], isOn = (k) => S.rules.rules.find((r) => r.key === k).on;
+const leadsToBan = (r) => r.on && isOn('auto_ban') && S.rules.rules.find((x) => x.bans).counts.includes(r.key);
 const RULE_GROUPS = ['away', 'players', 'chat', 'words'];
 const ruleLang = () => (S.rules.lang === 'both' ? (LANG === 'cs' ? 'cs' : 'en') : S.rules.lang);
-const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, within: r.within || 0, length: r.length || 0, ...more}});
+const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, ...more}});
 
 /** Companies that a rule would delete right away. */
 function overLimit(key, number) {
@@ -29,7 +31,7 @@ async function switchRule(r, on) {
   await rulesDo(ruleBody(r, {on}));
 }
 async function changeRule(r) {
-  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, within: r.within || 0, length: r.length || 0}, box = h('div', {class: 'stack', style: {gap: '18px'}});
+  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, within: r.within || 0, length: r.length || 0, counts: r.counts}, box = h('div', {class: 'stack', style: {gap: '18px'}});
   const days = (list, key) => h('select', {onchange: (e) => { v[key] = +e.target.value; }}, list.map((n) => h('option', {value: n, selected: n === v[key]}, n < 0 ? t('gr_forever') : t('gr_forget_days', n))));
   let wrong = '';
   const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
@@ -37,6 +39,7 @@ async function changeRule(r) {
     box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null,
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
       r.unit ? field(t(r.bans ? 'gr_strikes' : r.key === 'bad_words' ? 'gr_warnings' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
+      r.bans ? h('fieldset', {class: 'field offences'}, h('legend', {}, h('b', {}, t('gr_counts'))), OFFENCES.map((k) => h('label', {class: 'row'}, h('input', {type: 'checkbox', checked: v.counts.includes(k), onchange: (e) => { v.counts = OFFENCES.filter((x) => (x === k ? e.target.checked : v.counts.includes(x))); }}), h('span', {}, t('grn_' + k)), isOn(k) ? null : h('span', {class: 'tag'}, t('gr_rule_off')))), h('span', {class: 'soft hint'}, t('gr_counts_help'))) : null,
       r.bans ? field(t('gr_within'), days(BAN_WITHIN, 'within'), t('gr_within_help')) : null,
       r.bans ? field(t('gr_length'), days(BAN_LENGTH, 'length'), t('gr_length_help')) : null,
       r.warns ? field(t('gr_forget'), h('select', {onchange: (e) => { v.forget = +e.target.value; }}, FORGET.map((n) => h('option', {value: n, selected: n === v.forget}, t(n < 0 ? 'gr_forget_never' : n < 60 ? 'gr_forget_min' : n < 1440 ? 'gr_forget_hours' : 'gr_forget_days', n < 60 ? n : n < 1440 ? n / 60 : n / 1440)))), t('gr_forget_help')) : null,
@@ -67,7 +70,7 @@ function ruleNote(r) {
 function ruleRow(r) {
   const note = ruleNote(r), name = t('grn_' + r.key);
   return h('div', {class: 'rule flat' + (r.on ? ' on' : '')}, toggle(r.on, name, withValue((v) => switchRule(r, v)), 'gr-' + r.key),
-    h('div', {class: 'grow rule-main'}, h('div', {class: 'row', style: {gap: '8px'}}, h('b', {}, name), r.danger ? h('span', {class: 'tag temporary'}, t('gr_deletes')) : null), h('div', {class: 'rule-text'}, r.sentence[ruleLang()]), note ? h('div', {class: 'bad-text hint'}, note) : null),
+    h('div', {class: 'grow rule-main'}, h('div', {class: 'row', style: {gap: '8px'}}, h('b', {}, name), r.danger ? h('span', {class: 'tag temporary'}, t('gr_deletes')) : null, leadsToBan(r) ? h('span', {class: 'tag'}, t('gr_leads')) : null), h('div', {class: 'rule-text'}, r.sentence[ruleLang()]), note ? h('div', {class: 'bad-text hint'}, note) : null),
     button(t('edit'), act(() => changeRule(r)), 'small', {'data-focus': 'gre-' + r.key}));
 }
 function ownRow(o, i, all) {

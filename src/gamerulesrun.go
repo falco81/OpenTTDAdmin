@@ -227,12 +227,12 @@ func (r *rules) visitors(ctx context.Context, g *gameRules, s Snapshot, now time
 		}
 		if over {
 			delete(r.named, c.ID)
-			r.kick(ctx, c, "real_name", "Choose a name of your own and come back.", "Zvol si vlastní jméno a vrať se.")
+			r.punish(ctx, c, "real_name", "Choose a name of your own and come back.", "Zvol si vlastní jméno a vrať se.")
 			continue
 		}
 		if _, over = timed(r.watched, c, c.Company == spectator, "spectators"); over {
 			delete(r.watched, c.ID)
-			r.kick(ctx, c, "spectators", "You have only been watching for a long time.", "Dlouho jen přihlížíš.")
+			r.punish(ctx, c, "spectators", "You have only been watching for a long time.", "Dlouho jen přihlížíš.")
 		}
 	}
 	for _, m := range []map[uint32]time.Time{r.named, r.watched} {

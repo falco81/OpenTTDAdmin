@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Who is disconnected by the rules about the chat again and again gets banned, and is let in again
+// Who is disconnected by the chosen rules again and again gets banned, and is let in again
 // when the time is up. The ban belongs to the key and, when nobody else would suffer, to the address.
 
 const (
@@ -20,6 +20,39 @@ const (
 	banDays    = 30
 	withinDays = 30
 )
+
+// offences are the rules that disconnect players.
+var offences = []struct{ key, english, czech string }{
+	{"bad_words", "rude words", "sprostá slova"},
+	{"flood", "flooding the chat", "zahlcování chatu"},
+	{"real_name", "the name Player", "jméno Player"},
+	{"spectators", "only watching", "pouhé přihlížení"},
+}
+
+// counted lists the offences that lead to a ban now.
+func (g *gameRules) counted() []string {
+	return slices.DeleteFunc(slices.Clone(g.Rules[banRule].Counts), func(k string) bool { return !g.on(k) })
+}
+
+func offenceNames(keys []string, lang string) string {
+	names, or := []string{}, " or "
+	if lang == "cs" {
+		or = " nebo "
+	}
+	for _, o := range offences {
+		if !slices.Contains(keys, o.key) {
+			continue
+		} else if lang == "cs" {
+			names = append(names, o.czech)
+		} else {
+			names = append(names, o.english)
+		}
+	}
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + or + names[n-1]
+	}
+	return strings.Join(names, "")
+}
 
 type autoBan struct {
 	Key     string     `json:"key"`
@@ -116,7 +149,7 @@ func (r *rules) loadPenalties() {
 // punish disconnects somebody who did not listen, and bans them when it happens too often.
 func (r *rules) punish(ctx context.Context, c Client, rule, en, cs string) {
 	g, now := r.current(), time.Now()
-	if !g.on(banRule) {
+	if !g.on(banRule) || !slices.Contains(g.Rules[banRule].Counts, rule) {
 		r.kick(ctx, c, rule, en, cs)
 		return
 	}
