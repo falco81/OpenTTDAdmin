@@ -49,6 +49,12 @@ func (b *badges) all() map[string]string {
 	return out
 }
 
+func (b *badges) words() []string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return []string{b.Tags[roleAdmin], b.Tags[roleModerator], b.Tags[roleTrusted]}
+}
+
 // bare takes the tags from the beginning of a name.
 func (b *badges) bare(raw string) string {
 	b.mu.RLock()
@@ -153,10 +159,16 @@ func (r renamed) may(id uint32, now time.Time) bool {
 	return true
 }
 
+// countedName is the last forbidden name of a client, so that it counts once.
+type countedName struct {
+	raw string
+	at  time.Time
+}
+
 // watchBadges keeps the names in the game. Players rename themselves and join again, and nobody
 // without a role may put such a tag in front of the name.
 func (s *server) watchBadges(ctx context.Context) {
-	done := renamed{}
+	done, given, counted := renamed{}, map[uint32]string{}, map[uint32]countedName{}
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
@@ -165,23 +177,52 @@ func (s *server) watchBadges(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		here := map[uint32]bool{}
-		for _, c := range s.game.snapshot().Clients {
+		here, all := map[uint32]bool{}, s.game.snapshot().Clients
+		allowed := s.rules.keepNames(all)
+		for _, c := range all {
 			here[c.ID] = true
 			if c.Key == "" || c.Name == "" {
 				continue // the role is not known yet
 			}
-			want := taggedName(c.Name, s.badges.tag(s.roleOf(c.Key)))
-			if want == c.raw || !done.may(c.ID, time.Now()) {
+			role := s.roleOf(c.Key)
+			if role != "" || c.Web {
+				delete(counted, c.ID)
+			}
+			name := allowed(c)
+			want := taggedName(name, s.badges.tag(role))
+			if want == c.raw {
+				continue
+			}
+			// A tag that the server itself gave and that has to go with the role is no offence.
+			if role == "" && !c.Web && c.raw != given[c.ID] && s.rules.current().on(teamNames) && (name != c.Name || cleanText(c.raw) != c.Name) {
+				if x := counted[c.ID]; x.raw != c.raw || time.Since(x.at) > 5*time.Second {
+					counted[c.ID] = countedName{c.raw, time.Now()}
+					if s.rules.nameOffence(ctx, c, name) {
+						continue
+					}
+				}
+			} else if !done.may(c.ID, time.Now()) {
 				continue
 			}
 			if _, err := s.game.rcon(ctx, fmt.Sprintf("client_name %d %s", c.ID, quote(want))); err != nil {
 				log.Printf("roles: %v", err)
+			} else {
+				given[c.ID] = want
 			}
 		}
 		for id := range done {
 			if !here[id] {
 				delete(done, id)
+			}
+		}
+		for id := range given {
+			if !here[id] {
+				delete(given, id)
+			}
+		}
+		for id := range counted {
+			if !here[id] {
+				delete(counted, id)
 			}
 		}
 	}

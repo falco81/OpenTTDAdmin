@@ -8,7 +8,7 @@ async function rulesDo(body) {
 const withValue = (fn) => (v) => act(() => fn(v))();
 const FORGET = [5, 15, 30, 60, 180, 720, 1440, 10080, 43200, -1];
 const BAN_WITHIN = [1, 7, 14, 30, 90, 180, 365], BAN_LENGTH = [1, 3, 7, 14, 30, 60, 90, 180, 365, -1];
-const OFFENCES = ['bad_words', 'flood', 'real_name', 'spectators'], isOn = (k) => S.rules.rules.find((r) => r.key === k).on;
+const OFFENCES = ['bad_words', 'flood', 'real_name', 'team_names', 'spectators'], isOn = (k) => S.rules.rules.find((r) => r.key === k).on;
 const leadsToBan = (r) => r.on && isOn('auto_ban') && S.rules.rules.find((x) => x.bans).counts.includes(r.key);
 const RULE_GROUPS = ['away', 'players', 'chat', 'words'];
 const ruleLang = () => (S.rules.lang === 'both' ? (LANG === 'cs' ? 'cs' : 'en') : S.rules.lang);
@@ -38,12 +38,12 @@ async function changeRule(r) {
   for (;;) {
     box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null,
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
-      r.unit ? field(t(r.bans ? 'gr_strikes' : r.key === 'bad_words' ? 'gr_warnings' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
+      r.unit ? field(t(r.bans ? 'gr_strikes' : r.key === 'bad_words' || r.key === 'team_names' ? 'gr_warnings' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
       r.bans ? h('fieldset', {class: 'field offences'}, h('legend', {}, h('b', {}, t('gr_counts'))), h('div', {class: 'offence-list'}, OFFENCES.map((k) => h('label', {}, h('span', {class: 'grow'}, t('grn_' + k)), isOn(k) ? null : h('span', {class: 'tag'}, t('gr_rule_off')), h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: v.counts.includes(k), onchange: (e) => { v.counts = OFFENCES.filter((x) => (x === k ? e.target.checked : v.counts.includes(x))); }}), h('span'))))), h('span', {class: 'soft hint'}, t('gr_counts_help'))) : null,
       r.bans ? field(t('gr_within'), days(BAN_WITHIN, 'within'), t('gr_within_help')) : null,
       r.bans ? field(t('gr_length'), days(BAN_LENGTH, 'length'), t('gr_length_help')) : null,
       r.warns ? field(t('gr_forget'), h('select', {onchange: (e) => { v.forget = +e.target.value; }}, FORGET.map((n) => h('option', {value: n, selected: n === v.forget}, t(n < 0 ? 'gr_forget_never' : n < 60 ? 'gr_forget_min' : n < 1440 ? 'gr_forget_hours' : 'gr_forget_days', n < 60 ? n : n < 1440 ? n / 60 : n / 1440)))), t('gr_forget_help')) : null,
-      r.takes_words ? field(t('gr_words'), h('textarea', {rows: '7', maxlength: '1000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
+      r.takes_words ? field(t('gr_words'), h('textarea', {rows: '7', maxlength: '2000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
       field(t('gr_text'), h('textarea', {rows: '3', maxlength: '200', placeholder: r.standard[ruleLang()], oninput: (e) => { v.text = e.target.value; }}, v.text), t('gr_text_help'))].filter(Boolean));
     if (!await ask({title: t('grn_' + r.key), ok: t('save'), wide: true, fields: box})) return;
     if (r.on && r.danger && overLimit(r.key, v.number).length && !await agreeToDelete(r, v.number)) return;

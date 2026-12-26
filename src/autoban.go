@@ -26,6 +26,7 @@ var offences = []struct{ key, english, czech string }{
 	{"bad_words", "rude words", "sprostá slova"},
 	{"flood", "flooding the chat", "zahlcování chatu"},
 	{"real_name", "the name Player", "jméno Player"},
+	{teamNames, "names like the server team", "jména podobná správcům"},
 	{"spectators", "only watching", "pouhé přihlížení"},
 }
 

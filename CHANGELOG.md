@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0 (2026-12-26)
+
+* New rule **Names like the server team**: players without a role cannot be called Admin, (Moderator) Bob, Adm1n or like
+  a player with a role. The server changes such a name and warns the player, then disconnects who goes on. The words, the
+  number of warnings and the time after which they are forgotten can be edited, common tricks are filled in
+* Automatic ban: these disconnections can count, too
+
 ## 1.16.0 (2026-12-26)
 
 * Roles are visible in the game: the server puts a tag in front of the name, for example `[Admin] Falco`. The tag of each role

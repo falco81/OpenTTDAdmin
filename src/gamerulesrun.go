@@ -763,6 +763,25 @@ func (r *rules) warningsNow() map[string][]shownWarning {
 	return out
 }
 
+// count adds an offence of a player and tells how many there are or that it is one too many. chatMu is held.
+func (r *rules) count(g *gameRules, c Client, rule string, now time.Time) (count int, over bool) {
+	id := c.Key
+	if id == "" {
+		id = c.IP
+	}
+	key := rule + " " + id
+	if r.warned[key] == nil {
+		r.warned[key] = &warnings{Rule: rule, Who: id}
+	}
+	if over = r.warned[key].add(now, g.warnsBefore(rule), g.Rules[rule].Forget); over {
+		delete(r.warned, key)
+	} else {
+		count = r.warned[key].Count
+	}
+	r.saveWarnings(g, now)
+	return count, over
+}
+
 func (r *rules) chat(m ChatMessage) {
 	g := r.current()
 	if m.client <= 1 || m.Kind != "chat" && m.Kind != "team" && m.Kind != "private" || !g.on("bad_words") && !g.on("flood") {
@@ -792,22 +811,9 @@ func (r *rules) chat(m ChatMessage) {
 		rule = "flood"
 	}
 	allowed := g.warnsBefore(rule)
-	id := who.Key
-	if id == "" {
-		id = who.IP
-	}
-	key := rule + " " + id
 	over, count := false, 0
 	if bad || flood {
-		if r.warned[key] == nil {
-			r.warned[key] = &warnings{Rule: rule, Who: id}
-		}
-		if over = r.warned[key].add(now, allowed, g.Rules[rule].Forget); !over {
-			count = r.warned[key].Count
-		} else {
-			delete(r.warned, key)
-		}
-		r.saveWarnings(g, now)
+		count, over = r.count(g, who, rule, now)
 	}
 	if len(r.spoke) > 1000 {
 		clear(r.spoke)

@@ -68,6 +68,8 @@ var ruleDefs = []ruleDef{
 		czech: "Každý dostane na svou první firmu v téhle hře {n}."},
 	{Key: "real_name", Group: "players", Number: []int64{5, 1, 60}, Unit: "minutes", english: "Choose a name of your own. Who is called just Player is disconnected after {n}.",
 		czech: "Zvol si vlastní jméno. Kdo se jmenuje jen Player, toho server po {n:for} odpojí."},
+	{Key: teamNames, Group: "players", Warns: true, Number: []int64{2, 0, 10}, Unit: "count", Words: true, english: "Do not pretend to be an administrator of the server. The server changes such names and disconnects who does not stop.",
+		czech: "Nevydávej se za správce serveru. Taková jména server změní a kdo nepřestane, toho odpojí."},
 	{Key: "spectators", Group: "players", Number: []int64{60, 5, 1440}, Unit: "minutes", english: "Who only watches is disconnected after {n}.",
 		czech: "Kdo jen přihlíží, toho server po {n:for} odpojí."},
 
@@ -88,6 +90,13 @@ const commonRudeWords = "kurva, kurvo, kurvy, kurvu, zkurv*, vykurv*, pica, pico
 
 var withoutAccents = strings.NewReplacer("á", "a", "ä", "a", "č", "c", "ć", "c", "ď", "d", "é", "e", "ě", "e", "ę", "e", "ą", "a", "í", "i", "ĺ", "l", "ľ", "l", "ł", "l", "ň", "n", "ń", "n",
 	"ó", "o", "ô", "o", "ö", "o", "ř", "r", "ŕ", "r", "š", "s", "ś", "s", "ß", "ss", "ť", "t", "ú", "u", "ů", "u", "ü", "u", "ý", "y", "ž", "z", "ź", "z", "ż", "z")
+
+func (d *ruleDef) words() string {
+	if d.Key == teamNames {
+		return commonTeamWords
+	}
+	return commonRudeWords
+}
 
 func ruleDefOf(key string) *ruleDef {
 	for i := range ruleDefs {
@@ -159,7 +168,7 @@ func parseRules(text string) (*gameRules, error) {
 			r.Number = d.Number[0]
 		}
 		if d.Words && strings.Trim(r.Words, " ,*") == "" {
-			r.Words = commonRudeWords
+			r.Words = d.words()
 		}
 		if d.Warns && r.Forget == 0 {
 			r.Forget = forgetMinutes
@@ -235,7 +244,7 @@ func (g *gameRules) check() error {
 		if r.Words = cleanText(r.Words); !d.Words {
 			r.Words = ""
 		} else if strings.Trim(r.Words, " ,*") == "" {
-			r.Words = commonRudeWords
+			r.Words = d.words()
 		} else if len(r.Words) > 2000 {
 			return codeError("rules_words")
 		}
