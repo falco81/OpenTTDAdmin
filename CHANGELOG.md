@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.2 (2026-12-26)
+
+* Automatic ban: the disconnections that count are chosen by switches in a tidy list
+
 ## 1.15.1 (2026-12-26)
 
 * Automatic ban: choose which disconnections count: rude words, flooding the chat, the name Player and long watching. The first
