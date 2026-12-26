@@ -8,7 +8,7 @@ const MSG_ICONS = {train: '\ue2b4', bus: '\ue2b6', lorry: '\ue2b5', plane: '\ue2
 const ICON_CHARS = Object.values(MSG_ICONS).join('');
 const MSG_VIAS = ['news', 'window', 'chat'], MSG_TABS = ['send', 'auto', 'templates', 'history'];
 const MAX_PIECES = 81;
-Object.assign(S, {messages: null, msgTab: 'send', msg: {via: 'news', to: 'all', text: '', template: ''}, tpl: null, sampleText: ''});
+Object.assign(S, {messages: null, msgTab: 'send', msg: {via: 'news', to: 'all', text: '', template: '', align: ''}, tpl: null, sampleText: ''});
 
 const msgDo = (body) => api('messages', body);
 async function loadMessages() { S.messages = await api('messages'); if (!templateById(S.msg.template)) S.msg.template = (S.messages.templates[0] || {}).id; }
@@ -244,20 +244,39 @@ function valueButtons(vars, area) {
 }
 const fallbackToast = (r) => (r.fallback ? toast(t('msg_sent_chat', t('e_' + r.fallback)), true) : toast(t('msg_sent')));
 
+const MSG_ALIGN = [['left', 'al_left'], ['', 'al_middle'], ['right', 'al_right']];
+/** How the text lies in the window. The chat is always on the left. */
+const alignField = (m, change) => h('div', {class: 'field'}, h('b', {}, t('align')), h('div', {class: 'seg plain', role: 'group', 'aria-label': t('align')}, MSG_ALIGN.map(([v, k]) => h('button', {type: 'button', 'data-focus': 'al-' + (v || 'middle'), 'aria-pressed': String((m.align || '') === v), onclick: (e) => { m.align = v; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); change(); }}, t(k)))));
+/** Shows a message the way the server lays it out. Until the answer comes, or without one, the browser does it. */
+function drawPreview(box, m, vars) {
+  const x = templateById(m.template), lines = x ? x.lines : [[{t: '{text}', f: 'b'}]], all = sampleVars({...vars, text: m.text});
+  clearTimeout(box.timer);
+  if (!box.shown || m.via === 'chat') box.replaceChildren(paper(lines, all, m.via));
+  box.shown = m.via !== 'chat';
+  if (m.via === 'chat') return;
+  const turn = box.turn = (box.turn || 0) + 1;
+  box.timer = setTimeout(async () => {
+    let r;
+    try { r = await api('messages', {action: 'preview', via: m.via, align: m.align || '', use: m.template, text: m.text, vars: all}); } catch (e) { r = {pages: [], error: e.message}; }
+    if (turn !== box.turn) return;
+    box.replaceChildren(...(r.error ? [h('div', {class: 'note bad'}, r.error), paper(lines, all, m.via)] : r.pages.map((p) => paper(p, {date: all.date}, m.via))), r.pages.length > 1 ? h('p', {class: 'soft hint'}, t('msg_pages', r.pages.length)) : '');
+  }, box.timer ? 250 : 0);
+}
+
 /** The parts of a form for one message, on the page and in the window over the live game. */
 function composer(m, redraw, id) {
   const targets = () => [['all', t('everyone')], ...S.companies.map((c) => ['company:' + c.id, `${t('company')}: ${c.name}`]), ...(m.via === 'news' ? [] : S.clients.map((c) => ['player:' + c.id, `${t('player')}: ${c.name}`]))];
   if (!targets().some(([v]) => v === m.to)) m.to = 'all';
-  const show = h('div', {class: 'preview'}), look = () => { const x = templateById(m.template); show.replaceChildren(paper(x ? x.lines : [[{t: '{text}', f: 'b'}]], sampleVars({text: m.text || t('msg_sample')}), m.via)); };
+  const show = h('div', {class: 'preview'}), look = () => drawPreview(show, {...m, text: m.text || t('msg_sample')});
   const text = h('textarea', {rows: '4', maxlength: '600', id, 'aria-label': t('message'), placeholder: t('msg_text_hint'), oninput: (e) => { m.text = e.target.value; look(); }}, m.text);
   look();
   const how = h('div', {class: 'fields3'}, h('div', {class: 'field'}, h('b', {}, t('msg_via')), segment(m.via, MSG_VIAS.map((v) => [v, t('via_' + v)]), (v) => { m.via = v; redraw(); }), h('span', {class: 'soft hint'}, t('via_help_' + m.via))),
     h('label', {class: 'field'}, h('b', {}, t('to')), h('select', {'data-focus': 'msgto', onchange: (e) => { m.to = e.target.value; }}, targets().map(([v, l]) => h('option', {value: v, selected: v === m.to}, l)))));
-  return {how, show, look, text: h('div', {class: 'field'}, h('b', {}, t('message')), text, valueButtons(S.messages.vars, () => text))};
+  return {how, show, look, align: m.via === 'chat' ? null : alignField(m, look), text: h('div', {class: 'field'}, h('b', {}, t('message')), text, valueButtons(S.messages.vars, () => text))};
 }
 async function sendMessage(m) {
   const [to, id] = m.to.split(':');
-  fallbackToast(await msgDo({action: 'send', via: m.via, to, client: to === 'player' ? +id : 0, company: to === 'company' ? +id : 0, use: m.template, text: m.text}));
+  fallbackToast(await msgDo({action: 'send', via: m.via, to, client: to === 'player' ? +id : 0, company: to === 'company' ? +id : 0, use: m.template, align: m.via === 'chat' ? '' : m.align || '', text: m.text}));
   m.text = '';
 }
 /** Sends a message without leaving the live game. */
@@ -268,7 +287,7 @@ async function liveMessage() {
   const draw = () => {
     const c = composer(m, draw, 'live-text');
     box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null, c.text, c.how,
-      m.via === 'chat' ? null : h('label', {class: 'field'}, h('b', {}, t('template')), h('select', {onchange: (e) => { m.template = e.target.value; c.look(); }}, S.messages.templates.map((x) => h('option', {value: x.id, selected: x.id === m.template}, templateName(x))))),
+      m.via === 'chat' ? null : h('label', {class: 'field'}, h('b', {}, t('template')), h('select', {onchange: (e) => { m.template = e.target.value; c.look(); }}, S.messages.templates.map((x) => h('option', {value: x.id, selected: x.id === m.template}, templateName(x))))), c.align,
       h('div', {class: 'field'}, h('b', {}, t('preview')), c.show)].filter(Boolean));
   };
   for (;;) {
@@ -280,9 +299,9 @@ async function liveMessage() {
 }
 
 function sendPage() {
-  const m = S.msg, {how, show, look, text} = composer(m, drawView, 'msg-text');
+  const m = S.msg, {how, show, look, text, align} = composer(m, drawView, 'msg-text');
   return h('div', {class: 'split msg-split'}, h('section', {class: 'sheet'}, h('form', {class: 'pad stack', style: {gap: '16px'}, onsubmit: act(async () => { await sendMessage(m); await loadMessages(); drawView(); })},
-    how, text,
+    how, text, align,
     m.via === 'chat' ? null : h('div', {class: 'field'}, h('b', {}, t('template')), templatePicker(m.template, m.via, (v) => { m.template = v; look(); }, 'msg-template')),
     h('div', {class: 'row'}, h('button', {class: 'btn go', disabled: !S.game.connected}, t('send'))))),
   h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('preview'))), h('div', {class: 'pad'}, show)));
@@ -306,7 +325,7 @@ function autoPage() {
   const row = (r) => h('div', {class: 'rule' + (r.enabled ? ' on' : '')},
     toggle(r.enabled, r.name || t('ev_' + r.event), (v) => act(async () => { try { await saveRule({...r, enabled: v, texts: r.texts.length ? r.texts : [t('evt_' + r.event)]}); } catch (e) { drawView(); throw e; } })(), 'rule-' + r.id),
     h('div', {class: 'grow rule-main'}, h('b', {}, r.name || t('ev_' + r.event)), h('div', {class: 'soft hint'}, ruleWhen(r)), h('div', {class: 'rule-text'}, ruleText(r).split('\n')[0], r.texts.length > 1 ? h('span', {class: 'tag'}, t('rule_more', r.texts.length - 1)) : null)),
-    h('div', {class: 'rule-tags'}, h('span', {class: 'tag'}, t('via_' + r.via)), h('span', {class: 'tag'}, t('to_' + r.to)), r.via === 'chat' ? null : h('span', {class: 'tag'}, templateName(templateById(r.template)))),
+    h('div', {class: 'rule-tags'}, h('span', {class: 'tag'}, t('via_' + r.via)), h('span', {class: 'tag'}, t('to_' + r.to)), r.via === 'chat' ? null : [r.align ? h('span', {class: 'tag'}, t('al_' + r.align)) : null, h('span', {class: 'tag'}, templateName(templateById(r.template)))]),
     button(t('edit'), act(() => editRule(r)), 'small', {'data-focus': 're-' + r.id}),
     more(() => [r.name || t('ev_' + r.event), [t('rule_try'), () => tryRule(r)], [t('duplicate'), () => editRule({...r, id: '', enabled: false})], null, [t('remove'), async () => { if (await ask({title: t('rule_remove'), help: t('rule_remove_help'), ok: t('remove'), bad: true})) { await msgDo({action: 'rule_delete', id: r.id}); await loadMessages(); drawView(); } }, 'bad']], 'rm-' + r.id));
   return [h('div', {class: 'row', style: {margin: '0 0 18px'}}, h('p', {class: 'soft grow', style: {flexBasis: '320px'}}, t('auto_help')), button(t('rule_add'), act(() => editRule(null)), 'go', {'data-focus': 'ruleadd'})),
@@ -320,7 +339,7 @@ async function tryRule(r) {
 }
 async function editRule(old) {
   const r = old ? structuredClone(old) : {id: '', event: 'interval', name: '', enabled: true};
-  const fresh = (key) => { const e = eventOf(key), like = S.messages.rules.find((x) => x.event === key) || {}; Object.assign(r, {event: key, via: like.via || 'chat', to: like.to || e.to[0], template: like.template || S.messages.templates[0].id, number: e.number ? e.number[0] : 0, delay: e.delay, cooldown: 0, minPlayers: 0, minutes: 60, time: '20:00', days: [], date: '12-24', words: '!rules', texts: [t('evt_' + key)]}); };
+  const fresh = (key) => { const e = eventOf(key), like = S.messages.rules.find((x) => x.event === key) || {}; Object.assign(r, {event: key, via: like.via || 'chat', to: like.to || e.to[0], align: like.align || '', template: like.template || S.messages.templates[0].id, number: e.number ? e.number[0] : 0, delay: e.delay, cooldown: 0, minPlayers: 0, minutes: 60, time: '20:00', days: [], date: '12-24', words: '!rules', texts: [t('evt_' + key)]}); };
   if (!old) fresh(r.event);
   if (!r.texts.length) r.texts = [t('evt_' + r.event)];
   r.days = r.days || [];
@@ -332,7 +351,7 @@ async function editRule(old) {
     const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
     const number = (key, min, max, label, help) => field(label, h('input', {type: 'number', min: String(min), max: String(max), required: true, value: String(r[key]), oninput: (ev) => { r[key] = +ev.target.value; }}), help);
     const pick = (value, options, set) => h('select', {onchange: (ev) => { set(ev.target.value); draw(); }}, options.map(([v, l]) => h('option', {value: v, selected: v === value}, l)));
-    const show = h('div', {class: 'preview'}), look = () => { const x = templateById(r.template); show.replaceChildren(paper(x ? x.lines : [[{t: '{text}', f: 'b'}]], sampleVars({text: r.texts[shown] || '', value: r.event === 'company_value' || r.event === 'company_leader' ? '£' + Math.max(r.number, 1000000).toLocaleString('en-GB') : r.event === 'server_slow' ? '50 %' : (r.number || 1000).toLocaleString('en-GB')}), r.via)); };
+    const show = h('div', {class: 'preview'}), look = () => drawPreview(show, {via: r.via, align: r.align, template: r.template, text: r.texts[shown] || ''}, {...(r.event.startsWith('contest') ? {contest: t('grc_value')} : {}), value: r.event === 'contest_start' ? new Date(Date.now() + 6e8).toISOString().slice(0, 10) + ' 20:00' : r.event === 'map_change' ? '10' : r.event === 'company_value' || r.event === 'company_leader' ? '£' + Math.max(r.number, 1000000).toLocaleString('en-GB') : r.event === 'server_slow' ? '50 %' : (r.number || 1000).toLocaleString('en-GB')}); 
     const areas = r.texts.map((x, i) => h('textarea', {rows: '3', maxlength: '600', 'aria-label': `${t('message')} ${i + 1}`, onfocus: (ev) => { last = ev.target; shown = i; look(); }, oninput: (ev) => { r.texts[i] = ev.target.value; shown = i; look(); }}, x));
     last = areas[shown] || areas[0]; look();
     box.replaceChildren(...[
@@ -355,7 +374,7 @@ async function editRule(old) {
         valueButtons([...(e.vars || []), ...S.messages.vars], () => last), h('div', {}, button(t('rule_text_add'), () => { r.texts.push(''); shown = r.texts.length - 1; draw(); last.focus(); }, 'small')), r.texts.length > 1 ? h('span', {class: 'soft hint'}, t('rule_text_turns')) : null),
       h('div', {class: 'fields3'}, field(t('to'), pick(r.to, e.to.map((x) => [x, t('to_' + x)]), (v) => { r.to = v; })),
         field(t('msg_via'), pick(r.via, (r.to === 'player' ? ['window', 'chat'] : MSG_VIAS).map((v) => [v, t('via_' + v)]), (v) => { r.via = v; }), t('via_help_' + r.via)),
-        r.via === 'chat' ? null : field(t('template'), pick(r.template, S.messages.templates.map((x) => [x.id, templateName(x)]), (v) => { r.template = v; }))),
+        r.via === 'chat' ? null : field(t('template'), pick(r.template, S.messages.templates.map((x) => [x.id, templateName(x)]), (v) => { r.template = v; }))), r.via === 'chat' ? null : alignField(r, look),
       h('div', {class: 'field'}, h('b', {}, t('preview')), show),
       h('div', {class: 'row', style: {justifyContent: 'space-between'}}, h('label', {class: 'row'}, h('input', {type: 'checkbox', checked: r.enabled, onchange: (ev) => { r.enabled = ev.target.checked; }}), t('rule_on')), button(t('rule_try'), act(() => tryRule(r)), 'small'))
     ].filter(Boolean));

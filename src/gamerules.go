@@ -25,18 +25,38 @@ const (
 
 // ruleDef is a rule the server knows. The sentences are what players read, {n} is the number.
 type ruleDef struct {
-	Key     string  `json:"key"`
-	Group   string  `json:"group"`
-	Number  []int64 `json:"limits,omitempty"` // default, minimum, maximum
-	Unit    string  `json:"unit,omitempty"`
-	Words   bool    `json:"takes_words,omitempty"`
-	Danger  bool    `json:"danger,omitempty"`  // it deletes companies
-	Warns   bool    `json:"warns,omitempty"`   // warnings come first
-	Windows bool    `json:"windows,omitempty"` // it counts within some minutes
-	Bans    bool    `json:"bans,omitempty"`    // it bans players
-	Script  bool    `json:"script,omitempty"`  // it needs editing switched on
+	Key     string                                `json:"key"`
+	Group   string                                `json:"group"`
+	Number  []int64                               `json:"limits,omitempty"` // default, minimum, maximum
+	Unit    string                                `json:"unit,omitempty"`
+	Words   bool                                  `json:"takes_words,omitempty"`
+	Danger  bool                                  `json:"danger,omitempty"`     // it deletes companies
+	Warns   bool                                  `json:"warns,omitempty"`      // warnings come first
+	Windows bool                                  `json:"windows,omitempty"`    // it counts within some minutes
+	Bans    bool                                  `json:"bans,omitempty"`       // it bans players
+	Script  bool                                  `json:"script,omitempty"`     // it needs editing switched on
+	Quiet   bool                                  `json:"quiet,omitempty"`      // players are not told about it in the rules
+	Options []option                              `json:"optionDefs,omitempty"` // more numbers
+	say     func(r ruleState, lang string) string // instead of the sentences below
 	english string
 	czech   string
+}
+
+// option is one more number of a rule.
+type option struct {
+	Key     string   `json:"key"`
+	Kind    string   `json:"kind"` // number, choice, clock (minutes of the day) or weekday (0 is Sunday)
+	Unit    string   `json:"unit,omitempty"`
+	Limits  [3]int64 `json:"limits"` // default, minimum, maximum
+	Choices []string `json:"choices,omitempty"`
+}
+
+func numberOption(key, unit string, standard, least, most int64) option {
+	return option{Key: key, Kind: "number", Unit: unit, Limits: [3]int64{standard, least, most}}
+}
+
+func choice(key string, list ...string) option {
+	return option{Key: key, Kind: "choice", Limits: [3]int64{0, 0, int64(len(list) - 1)}, Choices: list}
 }
 
 var ruleDefs = []ruleDef{
@@ -64,6 +84,9 @@ var ruleDefs = []ruleDef{
 	{Key: "protect_rich", Group: "away", Number: []int64{10000000, 1, 1e15}, Unit: "money", english: "Companies worth {n} or more are never deleted for this.",
 		czech: "Firmy s hodnotou od {n} se kvůli tomu nikdy nemažou."},
 
+	{Key: "owner_notice", Group: "away", Quiet: true, Number: []int64{3, 1, 60}, Unit: "days", english: "An owner who comes back hears that the company had less than {n} left before it opens or is deleted.",
+		czech: "Majitel se po návratu dozví, že firmě zbývalo méně než {n} do otevření nebo smazání."},
+
 	{Key: "one_company", Group: "players", Number: []int64{1, 1, 15}, Unit: "count", Danger: true, english: "Companies per player: {n} at most.", czech: "Firem na jednoho hráče: nejvýš {n}."},
 	{Key: "start_bonus", Group: "players", Number: []int64{100000, 1000, 1000000000}, Unit: "money", Script: true, english: "Everyone gets {n} for their first company in this game.",
 		czech: "Každý dostane na svou první firmu v téhle hře {n}."},
@@ -76,12 +99,33 @@ var ruleDefs = []ruleDef{
 	{Key: "spectators", Group: "players", Number: []int64{60, 5, 1440}, Unit: "minutes", english: "Who only watches is disconnected after {n}.",
 		czech: "Kdo jen přihlíží, toho server po {n:for} odpojí."},
 
+	{Key: "reserved", Group: "players", Number: []int64{1, 1, 50}, Unit: "count", Options: []option{numberOption("hours", "hours", 10, 1, 1000)},
+		english: "Places kept for regular players: {n}. Regular is who has a company or has played here for {hours}.",
+		czech:   "Míst vyhrazených pro stálé hráče: {n}. Stálý hráč je ten, kdo tu má firmu nebo tu odehrál {hours}."},
+	{Key: "admin_preview", Group: "players", Quiet: true, english: "Administrators in the live game on the web see welcomes and warnings like players, but are never disconnected.",
+		czech: "Správci v živé hře na webu vidí uvítání a upozornění jako hráči, ale server je nikdy neodpojí."},
+
+	{Key: "private_commands", Group: "chat", english: "Write commands with a password only to the server: press Ctrl+Shift+Enter.",
+		czech: "Příkazy s heslem piš jen serveru: stiskni Ctrl+Shift+Enter."},
 	{Key: "bad_words", Group: "chat", Warns: true, Number: []int64{2, 0, 10}, Unit: "count", Words: true, english: "No rude words in the chat. The server disconnects who does not stop.",
 		czech: "V chatu žádná sprostá slova. Kdo nepřestane, toho server odpojí."},
 	{Key: "flood", Group: "chat", Warns: true, Number: []int64{6, 3, 50}, Unit: "count", english: "Do not flood the chat. The server disconnects who does not stop.",
 		czech: "Nezahlcuj chat. Kdo nepřestane, toho server odpojí."},
 	{Key: "auto_ban", Group: "chat", Bans: true, Number: []int64{3, 1, 20}, Unit: "count", english: "Who gets disconnected for {for} {n}× within {within} is banned {ban}.",
 		czech: "Koho server odpojí za {for} {n}× za {within}, dostane ban {ban}."},
+
+	{Key: "vote_kick", Group: "votes", Number: []int64{60, 50, 100}, Unit: "percent",
+		Options: []option{numberOption("voters", "count", 3, 2, 50), numberOption("time", "seconds", 60, 20, 300), numberOption("away", "minutes", 15, 0, 1440), numberOption("wait", "minutes", 5, 0, 120)},
+		english: "Players can vote somebody out: !votekick NAME, then !yes or !no. It takes {n} of the players.",
+		czech:   "Hráči můžou někoho vyhodit hlasováním: !votekick JMÉNO, pak !ano nebo !ne. Je potřeba {n} hráčů."},
+	{Key: "vote_pause", Group: "votes", Number: []int64{60, 50, 100}, Unit: "percent",
+		Options: []option{numberOption("voters", "count", 2, 1, 50), numberOption("time", "seconds", 60, 20, 300), numberOption("length", "minutes", 10, 1, 120), numberOption("wait", "minutes", 5, 0, 120)},
+		english: "Players can vote for a pause of at most {length}: !votepause, then !yes or !no. It takes {n} of the players.",
+		czech:   "Hráči můžou hlasovat o pauze, nejvýš na {length}: !votepause, pak !ano nebo !ne. Je potřeba {n} hráčů."},
+
+	{Key: contestRule, Group: "events", Script: true, Options: []option{choice("what", contestKinds...), choice("every", "week", "day", "month"), {Key: "day", Kind: "weekday", Limits: [3]int64{0, 0, 6}}, {Key: "clock", Kind: "clock", Limits: [3]int64{20 * 60, 0, 24*60 - 1}},
+		numberOption("companies", "count", 2, 1, 15), numberOption("prize", "money", 0, 0, 1e12)}, say: contestSentence},
+	{Key: mapRule, Group: "events", Danger: true, Options: []option{numberOption("year", "count", 2050, 0, 5000000), numberOption("value", "money", 0, 0, 1e15), numberOption("notice", "minutes", 10, 1, 120)}, say: mapSentence},
 }
 
 // commonRudeWords is what the administrator starts with. Accents do not matter. Endings are left open
@@ -111,15 +155,16 @@ func ruleDefOf(key string) *ruleDef {
 }
 
 type ruleState struct {
-	On     bool     `json:"on"`
-	Number int64    `json:"number"`
-	Words  string   `json:"words,omitempty"`
-	Text   string   `json:"text,omitempty"`   // instead of the standard sentence
-	Window int64    `json:"window,omitempty"` // minutes in which changes of a name count together
-	Forget int64    `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
-	Within int64    `json:"within,omitempty"` // days in which disconnections count together
-	Length int64    `json:"length,omitempty"` // days of a ban, -1 for good
-	Counts []string `json:"counts"`           // rules whose disconnections lead to a ban
+	On      bool             `json:"on"`
+	Number  int64            `json:"number"`
+	Words   string           `json:"words,omitempty"`
+	Text    string           `json:"text,omitempty"` // instead of the standard sentence
+	Options map[string]int64 `json:"options,omitempty"`
+	Window  int64            `json:"window,omitempty"` // minutes in which changes of a name count together
+	Forget  int64            `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
+	Within  int64            `json:"within,omitempty"` // days in which disconnections count together
+	Length  int64            `json:"length,omitempty"` // days of a ban, -1 for good
+	Counts  []string         `json:"counts"`           // rules whose disconnections lead to a ban
 }
 
 type ownRule struct {
@@ -180,6 +225,11 @@ func parseRules(text string) (*gameRules, error) {
 		if d.Warns && r.Forget == 0 {
 			r.Forget = forgetMinutes
 		}
+		for _, o := range d.Options {
+			if _, ok := r.Options[o.Key]; !ok {
+				r.Options = withOption(r.Options, o.Key, o.Limits[0])
+			}
+		}
 		if d.Bans && r.Counts == nil {
 			r.Counts = []string{"bad_words", "flood"}
 		}
@@ -198,8 +248,20 @@ func parseRules(text string) (*gameRules, error) {
 	return g, nil
 }
 
-func (g *gameRules) on(key string) bool   { return g.Rules[key].On }
-func (g *gameRules) num(key string) int64 { return g.Rules[key].Number }
+func (g *gameRules) on(key string) bool           { return g.Rules[key].On }
+func (g *gameRules) opt(key, option string) int64 { return g.Rules[key].Options[option] }
+func (g *gameRules) num(key string) int64         { return g.Rules[key].Number }
+
+// withOption leaves the map of an older set of rules as it is.
+func withOption(m map[string]int64, key string, v int64) map[string]int64 {
+	n := map[string]int64{key: v}
+	for k, x := range m {
+		if k != key {
+			n[k] = x
+		}
+	}
+	return n
+}
 
 // check cleans what came from the browser.
 func (g *gameRules) check() error {
@@ -213,6 +275,18 @@ func (g *gameRules) check() error {
 		} else if r.Number < d.Number[1] || r.Number > d.Number[2] {
 			return codeError("msg_number")
 		}
+		var more map[string]int64
+		for _, o := range d.Options {
+			v, ok := r.Options[o.Key]
+			if !ok {
+				v = o.Limits[0]
+			}
+			if v < o.Limits[1] || v > o.Limits[2] {
+				return codeError("msg_number")
+			}
+			more = withOption(more, o.Key, v)
+		}
+		r.Options = more
 		if !d.Bans {
 			r.Within, r.Length, r.Counts = 0, 0, nil
 		} else {
@@ -292,6 +366,9 @@ func amount(n int64, unit, lang string, after bool) string {
 	if unit == "money" {
 		return pounds(n)
 	}
+	if unit == "percent" {
+		return fmt.Sprintf("%d %%", n)
+	}
 	t := thousands(strconv.FormatInt(n, 10))
 	if lang == "en" {
 		if unit == "count" {
@@ -302,7 +379,7 @@ func amount(n int64, unit, lang string, after bool) string {
 		}
 		return t + " " + unit
 	}
-	forms := map[string][3]string{"days": {"den", "dny", "dní"}, "hours": {"hodinu", "hodiny", "hodin"}, "minutes": {"minutu", "minuty", "minut"}}
+	forms := map[string][3]string{"days": {"den", "dny", "dní"}, "hours": {"hodinu", "hodiny", "hodin"}, "minutes": {"minutu", "minuty", "minut"}, "seconds": {"sekundu", "sekundy", "sekund"}}
 	if after { // "po ..." needs another case
 		forms = map[string][3]string{"days": {"dni", "dnech", "dnech"}, "hours": {"hodině", "hodinách", "hodinách"}, "minutes": {"minutě", "minutách", "minutách"}}
 	}
@@ -324,8 +401,16 @@ func (d *ruleDef) sentence(r ruleState, lang string) string {
 	if lang == "cs" {
 		s = d.czech
 	}
+	if d.say != nil {
+		s = d.say(r, lang)
+	}
 	if r.Text != "" {
 		s = r.Text
+	}
+	for _, o := range d.Options {
+		if o.Kind == "number" {
+			s = strings.ReplaceAll(s, "{"+o.Key+"}", amount(r.Options[o.Key], o.Unit, lang, false))
+		}
 	}
 	return strings.NewReplacer("{n}", amount(r.Number, d.Unit, lang, false), "{n:for}", amount(r.Number, d.Unit, lang, true),
 		"{window}", windowText(r.Window, lang), "{within}", amount(r.Within, "days", lang, false), "{ban}", banLength(r.Length, lang), "{for}", offenceNames(r.Counts, lang)).Replace(s)
@@ -338,6 +423,10 @@ func (g *gameRules) useful(key string) bool {
 		return g.on("away_delete") || g.on("empty_delete")
 	case banRule:
 		return len(g.counted()) > 0
+	case "owner_notice":
+		return g.on("away_open") || g.on("away_delete") || g.on("empty_delete")
+	case mapRule:
+		return g.opt(mapRule, "year") > 0 || g.opt(mapRule, "value") > 0
 	case "away_claim":
 		return g.on("away_open") || g.on("full_open")
 	}
@@ -354,7 +443,7 @@ func (g *gameRules) lines(lang string) []string {
 	for _, words := range []bool{true, false} {
 		for i := range ruleDefs {
 			d := &ruleDefs[i]
-			if r := g.Rules[d.Key]; r.On && (d.Group == "words") == words && g.useful(d.Key) {
+			if r := g.Rules[d.Key]; r.On && !d.Quiet && (d.Group == "words") == words && g.useful(d.Key) {
 				if d.Bans {
 					r.Counts = g.counted()
 				}

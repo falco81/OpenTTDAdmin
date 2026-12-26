@@ -19,7 +19,7 @@ var logGroups = map[string][]string{
 	"talk":     {"chat", "team", "private", "admin", "admin_private", "admin_company"},
 	"commands": {"command"},
 	"server":   {"answer", "notice", "server"},
-	"events":   {"join", "leave", "rename", "company", "spectate", "newcompany", "money", "paused", "unpaused"},
+	"events":   {"join", "leave", "rename", "renamed", "tagged", "company", "spectate", "newcompany", "money", "paused", "unpaused"},
 	"trouble":  {"kicked", "rule_kick", "rule_warned", "rule_ban"},
 }
 
@@ -216,6 +216,10 @@ func plainLine(m ChatMessage, company func(int) string) string {
 		return "* " + m.Author + " joined company " + company(m.Company)
 	case "rename":
 		return "* " + m.Author + " changed the name to " + m.Text
+	case "renamed":
+		return "* " + m.Author + " was renamed to " + m.Text + " by the server"
+	case "tagged":
+		return "* " + m.Author + " is shown as " + m.Text
 	}
 	return "* " + strings.TrimSpace(strings.TrimSpace(m.Author+" "+m.Kind)+" "+m.Text)
 }

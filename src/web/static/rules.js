@@ -12,9 +12,9 @@ const minutes = (n) => t(n < 60 ? 'gr_forget_min' : n < 1440 ? 'gr_forget_hours'
 const BAN_WITHIN = [1, 7, 14, 30, 90, 180, 365], BAN_LENGTH = [1, 3, 7, 14, 30, 60, 90, 180, 365, -1];
 const OFFENCES = ['bad_words', 'flood', 'real_name', 'team_names', 'name_changes', 'spectators'], isOn = (k) => S.rules.rules.find((r) => r.key === k).on;
 const leadsToBan = (r) => r.on && isOn('auto_ban') && S.rules.rules.find((x) => x.bans).counts.includes(r.key);
-const RULE_GROUPS = ['away', 'players', 'chat', 'words'];
+const RULE_GROUPS = ['away', 'players', 'chat', 'votes', 'events', 'words'];
 const ruleLang = () => (S.rules.lang === 'both' ? (LANG === 'cs' ? 'cs' : 'en') : S.rules.lang);
-const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, ...more}});
+const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: r.options, ...more}});
 
 /** Companies that a rule would delete right away. */
 function overLimit(key, number) {
@@ -23,6 +23,7 @@ function overLimit(key, number) {
   return S.rules.companies.filter((c) => { const f = companyById(c.id); return f && !c.busy && !c.protected && !(key === 'away_delete' && rule('away_open').on && !f.open) && c.idle >= number * unit && !(rich.on && f.value >= rich.number) && (key !== 'empty_delete' || !total(f.vehicles)); }).map((c) => companyById(c.id).name);
 }
 async function agreeToDelete(r, number) {
+  if (r.key === 'new_map') return ask({title: t('gr_on_title', t('grn_new_map')), help: t('gr_on_map'), ok: t('gr_on_ok'), bad: true});
   const over = overLimit(r.key, number);
   return ask({title: t('gr_on_title', t('grn_' + r.key)), help: t(r.key === 'one_company' ? 'gr_on_one' : 'gr_on_help'), ok: t('gr_on_ok'), bad: true,
     fields: r.key === 'one_company' ? null : h('div', {class: 'note' + (over.length ? ' bad' : '')}, over.length ? t('gr_on_now', over.join(', ')) : t('gr_on_nobody'))});
@@ -32,22 +33,46 @@ async function switchRule(r, on) {
   if (on && r.danger && !await agreeToDelete(r, r.number)) { drawView(); return; }
   await rulesDo(ruleBody(r, {on}));
 }
+/** The other numbers of a rule. The definition of an option has its limits, the rule its values. */
+function optionFields(r, v, field) {
+  const o = v.options, set = (k) => (e) => { o[k] = +e.target.value; }, rest = h('div', {class: 'stack', style: {gap: '18px'}});
+  const pick = (d, items, more) => h('select', {onchange: (e) => { o[d.key] = +e.target.value; if (more) draw(); }}, items.map(([n, l]) => h('option', {value: n, selected: n === o[d.key]}, l)));
+  const draw = () => rest.replaceChildren(...r.optionDefs.filter((d) => d.kind !== 'weekday' || o.every === 0).map((d) => field(t(`gro_${r.key}_${d.key}`),
+    d.kind === 'choice' ? pick(d, d.choices.map((c, i) => [i, t('grc_' + c)]), true)
+      : d.kind === 'weekday' ? pick(d, [1, 2, 3, 4, 5, 6, 0].map((n) => [n, weekdayName(n, 'long')]))
+        : d.kind === 'clock' ? h('input', {type: 'time', required: true, value: `${String(Math.floor(o[d.key] / 60)).padStart(2, '0')}:${String(o[d.key] % 60).padStart(2, '0')}`, oninput: (e) => { const [a, b] = e.target.value.split(':'); if (b) o[d.key] = +a * 60 + +b; }})
+          : h('input', {type: 'number', required: true, min: String(d.limits[1]), max: String(d.limits[2]), value: String(o[d.key]), oninput: set(d.key)}),
+    TEXT[`grh_${r.key}_${d.key}`] ? t(`grh_${r.key}_${d.key}`) : null)));
+  draw();
+  return [rest];
+}
+const contestValue = (what, n) => (what === 0 ? (n >= 0 ? '+' : '') + money(n) : what === 3 ? `${n} / 1000` : num(Math.max(0, n)));
+function contestSheet() {
+  const c = S.rules.contest, kinds = S.rules.rules.find((r) => r.key === 'contest').optionDefs[0].choices, name = (w) => t('grc_' + kinds[w]);
+  if (!c.firms && !c.past.length && !S.rules.map) return null;
+  return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_contest')), c.firms ? h('span', {class: 'soft'}, t('gr_contest_end', when(c.end))) : null),
+    S.rules.map ? h('div', {class: 'note bad pad'}, t('gr_map_at', when(S.rules.map))) : null,
+    c.firms ? h('p', {class: 'pad soft hint'}, name(c.what)) : null,
+    c.firms ? (c.firms.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, c.firms.map((f, i) => h('tr', {}, h('td', {class: 'nowrap', style: {width: '1%'}}, `${i + 1}.`), h('td', {}, companyById(f.id) ? h('div', {class: 'co'}, livery(companyById(f.id)), h('span', {}, f.name)) : f.name), h('td', {class: 'num'}, contestValue(c.what, f.points))))))) : h('div', {class: 'empty'}, t('no_companies'))) : null,
+    c.past.length ? [h('p', {class: 'pad soft hint'}, t('gr_contest_past')), h('div', {class: 'table'}, h('table', {}, h('tbody', {}, c.past.map((p) => h('tr', {}, h('td', {class: 'nowrap'}, when(p.end)), h('td', {}, name(p.what)), h('td', {}, p.firms.map((f, i) => h('div', {}, i ? `${i + 1}. ${f.name}` : h('b', {}, `1. ${f.name}`), ' ', h('span', {class: 'soft'}, contestValue(p.what, f.points)))))))))) ] : null);
+}
 async function changeRule(r) {
-  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts}, box = h('div', {class: 'stack', style: {gap: '18px'}});
+  const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: {...r.options}}, box = h('div', {class: 'stack', style: {gap: '18px'}});
   const days = (list, key) => h('select', {onchange: (e) => { v[key] = +e.target.value; }}, list.map((n) => h('option', {value: n, selected: n === v[key]}, n < 0 ? t('gr_forever') : t('gr_forget_days', n))));
   let wrong = '';
   const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
   for (;;) {
     box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null,
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
-      r.unit ? field(t(r.bans ? 'gr_strikes' : r.key === 'bad_words' || r.key === 'team_names' ? 'gr_warnings' : r.windows ? 'gr_changes' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
+      r.unit ? field(t(TEXT['grl_' + r.key] ? 'grl_' + r.key : r.bans ? 'gr_strikes' : r.key === 'bad_words' || r.key === 'team_names' ? 'gr_warnings' : r.windows ? 'gr_changes' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
+      ...(r.options ? optionFields(r, v, field) : []),
       r.bans ? h('fieldset', {class: 'field offences'}, h('legend', {}, h('b', {}, t('gr_counts'))), h('div', {class: 'offence-list'}, OFFENCES.map((k) => h('label', {}, h('span', {class: 'grow'}, t('grn_' + k)), isOn(k) ? null : h('span', {class: 'tag'}, t('gr_rule_off')), h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: v.counts.includes(k), onchange: (e) => { v.counts = OFFENCES.filter((x) => (x === k ? e.target.checked : v.counts.includes(x))); }}), h('span'))))), h('span', {class: 'soft hint'}, t('gr_counts_help'))) : null,
       r.bans ? field(t('gr_within'), days(BAN_WITHIN, 'within'), t('gr_within_help')) : null,
       r.bans ? field(t('gr_length'), days(BAN_LENGTH, 'length'), t('gr_length_help')) : null,
       r.windows ? field(t('gr_window'), h('select', {onchange: (e) => { v.window = +e.target.value; }}, WINDOWS.map((n) => h('option', {value: n, selected: n === v.window}, minutes(n))))) : null,
       r.warns ? field(t('gr_forget'), h('select', {onchange: (e) => { v.forget = +e.target.value; }}, FORGET.map((n) => h('option', {value: n, selected: n === v.forget}, n < 0 ? t('gr_forget_never') : minutes(n)))), t('gr_forget_help')) : null,
       r.takes_words ? field(t('gr_words'), h('textarea', {rows: '7', maxlength: '2000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
-      field(t('gr_text'), h('textarea', {rows: '3', maxlength: '200', placeholder: r.standard[ruleLang()], oninput: (e) => { v.text = e.target.value; }}, v.text), t('gr_text_help'))].filter(Boolean));
+      r.quiet ? null : field(t('gr_text'), h('textarea', {rows: '3', maxlength: '200', placeholder: r.standard[ruleLang()], oninput: (e) => { v.text = e.target.value; }}, v.text), t('gr_text_help'))].filter(Boolean));
     if (!await ask({title: t('grn_' + r.key), ok: t('save'), wide: true, fields: box})) return;
     if (r.on && r.danger && overLimit(r.key, v.number).length && !await agreeToDelete(r, v.number)) return;
     try { await rulesDo(ruleBody(r, v)); toast(t('saved')); return; } catch (e) { wrong = e.message; } // the dialog opens again with everything in it
@@ -67,13 +92,13 @@ function moveOwn(i, by) { const own = [...S.rules.own], [x] = own.splice(i, 1); 
 
 function ruleNote(r) {
   if (!r.on) return null;
-  if (!r.useful) return t(r.bans ? 'gr_needs_chat' : r.key === 'away_claim' ? 'gr_needs_open' : 'gr_needs_delete');
+  if (!r.useful) return t(r.bans ? 'gr_needs_chat' : r.key === 'away_claim' ? 'gr_needs_open' : r.key === 'new_map' ? 'gr_needs_goal' : r.key === 'owner_notice' ? 'gr_needs_away' : 'gr_needs_delete');
   return r.script && S.game.connected && !S.game.script ? t('gr_needs_script') : null;
 }
 function ruleRow(r) {
   const note = ruleNote(r), name = t('grn_' + r.key);
   return h('div', {class: 'rule flat' + (r.on ? ' on' : '')}, toggle(r.on, name, withValue((v) => switchRule(r, v)), 'gr-' + r.key),
-    h('div', {class: 'grow rule-main'}, h('div', {class: 'row', style: {gap: '8px'}}, h('b', {}, name), r.danger ? h('span', {class: 'tag temporary'}, t('gr_deletes')) : null, leadsToBan(r) ? h('span', {class: 'tag'}, t('gr_leads')) : null), h('div', {class: 'rule-text'}, r.sentence[ruleLang()]), note ? h('div', {class: 'bad-text hint'}, note) : null),
+    h('div', {class: 'grow rule-main'}, h('div', {class: 'row', style: {gap: '8px'}}, h('b', {}, name), r.danger ? h('span', {class: 'tag temporary'}, t(r.key === 'new_map' ? 'gr_ends_map' : 'gr_deletes')) : null, leadsToBan(r) ? h('span', {class: 'tag'}, t('gr_leads')) : null), h('div', {class: 'rule-text'}, r.sentence[ruleLang()]), note ? h('div', {class: 'bad-text hint'}, note) : null),
     button(t('edit'), act(() => changeRule(r)), 'small', {'data-focus': 'gre-' + r.key}));
 }
 function ownRow(o, i, all) {
@@ -95,7 +120,7 @@ PAGES.rules = () => {
   const group = (g) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('grg_' + g)), h('span', {class: 'soft'}, t('rules_on', R.rules.filter((r) => r.group === g && r.on).length, R.rules.filter((r) => r.group === g).length))),
     h('p', {class: 'pad soft hint'}, t('grh_' + g)), R.rules.filter((r) => r.group === g).map(ruleRow));
   return [...head, h('p', {class: 'soft', style: {margin: '0 0 18px', maxWidth: '80ch'}}, t('gr_intro')), h('div', {class: 'split'},
-    h('div', {class: 'stack'}, RULE_GROUPS.map((g) => [group(g), g === 'away' ? rulesCompanies() : null]),
+    h('div', {class: 'stack'}, RULE_GROUPS.map((g) => [group(g), g === 'away' ? rulesCompanies() : g === 'events' ? contestSheet() : null]),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_own')), button(t('gr_own_add'), act(() => changeOwn(-1)), 'small go', {'data-focus': 'grown'})), h('p', {class: 'pad soft hint'}, t(R.own.length ? 'gr_own_help' : 'gr_own_none')), R.own.map(ownRow))),
     h('div', {class: 'stack'},
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_preview')), R.text ? button(t('gr_copy'), act(() => copyText(R.text)), 'small', {'data-focus': 'grcopy'}) : null), h('div', {class: 'pad stack', style: {gap: '14px'}},

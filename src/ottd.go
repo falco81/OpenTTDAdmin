@@ -468,6 +468,8 @@ func (g *Game) handle(t int, r *reader) {
 			switch {
 			case c.Name != name:
 				event = &ChatMessage{Kind: "rename", Author: c.Name, Text: name, client: id}
+			case c.raw != raw && c.raw != "":
+				event = &ChatMessage{Kind: "tagged", Author: name, Text: cleanText(raw), client: id}
 			case c.Company != co && co == spectator:
 				event = &ChatMessage{Kind: "spectate", Author: name, client: id}
 			case c.Company != co:

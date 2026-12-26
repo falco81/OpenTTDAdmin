@@ -451,6 +451,8 @@ async function loadChat() { const d = await api('chat'), last = d.length ? d[0].
 const toldTo = (m) => `${t('pl_server')} → ${m.author || (m.company ? companyName(m.company) : t('everyone'))}`;
 function eventText(m) {
   if (m.kind === 'rename') return t('c_rename') + ': ' + m.text;
+  if (m.kind === 'renamed') return t('c_renamed') + ': ' + m.text;
+  if (m.kind === 'tagged') return t('c_tagged') + ': ' + m.text;
   if (m.kind === 'company') return t('c_company') + ' ' + (m.company ? companyName(m.company) : '');
   if (m.kind === 'command') return t('pl_command') + ' ' + m.text;
   if (m.kind === 'rule_ban') return m.text === '∞' ? t('c_ban_ever') : t('c_ban_until', when(m.text.replace(' ', 'T')));
@@ -459,7 +461,7 @@ function eventText(m) {
   return t('c_' + m.kind) + (m.kind === 'money' && m.text ? ': ' + m.text : '');
 }
 function chatLine(m) {
-  const event = ['join', 'leave', 'rename', 'spectate', 'company', 'newcompany', 'kicked', 'money', 'rule_warned', 'rule_kick', 'rule_ban', 'command', 'paused', 'unpaused'].includes(m.kind), told = ['answer', 'notice'].includes(m.kind);
+  const event = ['join', 'leave', 'rename', 'renamed', 'tagged', 'spectate', 'company', 'newcompany', 'kicked', 'money', 'rule_warned', 'rule_kick', 'rule_ban', 'command', 'paused', 'unpaused'].includes(m.kind), told = ['answer', 'notice'].includes(m.kind);
   const today = new Date(m.time).toDateString() === new Date().toDateString();
   const tag = {private: 'c_private', admin_private: 'c_private', team: 'c_team', admin_company: 'c_team'}[m.kind];
   const who = S.clients.find((c) => c.name === m.author);

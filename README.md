@@ -224,8 +224,13 @@ which take turns), a template, a way and conditions: number of players, delay, h
 * Players: connected, first visit, left, number of players reached, a word written in the chat
 * Companies: founded, value or number of vehicles reached, new leader, in debt, bankrupt, closed
 * World: results of the year, a certain year, population of a town
+* Contest and new map: a contest starts, a contest has a winner, a rule is going to start a new map
 * Times: every so many minutes, at a time of chosen days, a day of the year
 * Server: stopping or restarting from the web interface, slow game, paused, going on
+
+The text of every message can lie on the left, in the middle or on the right. Windows of the game cannot scroll, so a
+long text comes in up to six windows, and closing one shows the next. The preview shows them as the server lays them out.
+The chat is always on the left.
 
 Newspapers and windows need editing to be on. A game loaded before version 1.8.0 has to be saved and loaded once, the
 page offers it. Until then, and in a paused game, messages go to the chat. The message about a pause is sent
@@ -239,9 +244,11 @@ it into the message for the first visit, for every connection or for the answer 
 
 | Group | What the server can do by itself |
 |---|---|
-| Abandoned companies | open them when the owner is away, give them to the first player without a company, make room on a full server, delete them, delete companies without vehicles, spare big companies |
-| Players | limit companies per player, give a starting bonus (needs editing), insist on a name other than Player, change names that look like the team of the server, warn about changing the name too often, disconnect long-time spectators |
-| Chat | warn about rude words and flooding, then disconnect |
+| Abandoned companies | open them when the owner is away, give them to the first player without a company, make room on a full server, delete them, delete companies without vehicles, spare big companies, tell owners who come back how little time was left |
+| Players | limit companies per player, give a starting bonus (needs editing), insist on a name other than Player, change names that look like the team of the server, warn about changing the name too often, disconnect long-time spectators, keep places for regular players, show the welcome to administrators in the live game |
+| Chat | warn about rude words and flooding, then disconnect, explain how to write commands privately |
+| Votes | let players vote to disconnect somebody (`!votekick NAME`) or to pause the game (`!votepause`), answered by `!yes` or `!no` |
+| Contest and new map | repeat a contest of companies every day, week or month, with a prize if wanted (needs editing), and start a new map in a certain year or when a company reaches a value |
 
 * Everything is off at first. Days are real days and only count while the game server and OpenTTDAdmin run.
 * The owner is everyone with permanent access to a company. Connecting to the server is enough to be back.
@@ -249,6 +256,11 @@ it into the message for the first visit, for every connection or for the answer 
   are removed. Players who already have a company cannot take one.
 * Protected companies and computer players are left alone, and so is a company with somebody inside.
 * The game is saved as `before-rules-DAY` before a rule deletes an abandoned company. If the save fails, nothing is deleted.
+
+* A vote needs the chosen share of all players without the one it is about. Players with a role cannot be voted out, and
+  a pause by an administrator cannot be ended by players. A pause that was voted for ends by itself.
+* A contest is counted by the server and goes on after a restart. Its first three stay on the page.
+* Before a new map the game is saved as `before-new-map-…`. Without that save there is no new map.
 
 ## Mods
 
@@ -324,6 +336,10 @@ the server only, and types:
 
     !join NUMBER PASSWORD       join a company, access is then stored for this player
     !password NEW NEW           set the password of the own company
+    !votekick NAME              start a vote to disconnect a player, if the rule is on
+    !votepause                  start a vote to pause the game or to go on, if the rule is on
+    !yes, !no                   answer a vote (also !ano, !ne)
+    !contest                    the ranking of the running contest (also !soutez)
     !help                       show the commands
 
 After 8 wrong passwords within 10 minutes further attempts from that address are refused.

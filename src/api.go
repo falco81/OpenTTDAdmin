@@ -251,6 +251,9 @@ func (s *server) recordChat(m ChatMessage) {
 	if m.client != 0 && s.chatCommand(m) {
 		return
 	}
+	if m.Kind == "rename" && s.rules.names.byServer(m.client, m.Text) {
+		m.Kind = "renamed"
+	}
 	s.history.line(&m)
 	if err := s.db.addChat(&m); err != nil {
 		log.Printf("chat history: %v", err)

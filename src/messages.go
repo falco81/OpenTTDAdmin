@@ -61,6 +61,7 @@ type msgRule struct {
 	Via      string   `json:"via"` // news, window or chat
 	To       string   `json:"to"`  // all, player or company
 	Template string   `json:"template"`
+	Align    string   `json:"align"` // of the text: left, right or nothing for the middle
 	Texts    []string `json:"texts"` // they take turns
 
 	Number     int64  `json:"number"`     // what the event compares with
@@ -107,6 +108,9 @@ var (
 		{Key: "new_year", Group: "world", To: toAll, Vars: []string{"first", "second", "third"}, Number: []int64{1, 1, 1000}, Delay: 3},
 		{Key: "year_reached", Group: "world", To: toAll, Number: []int64{2000, 1, 5000000}},
 		{Key: "town_population", Group: "world", To: toAll, Vars: []string{"town", "value"}, Number: []int64{10000, 100, 10000000}},
+		{Key: "contest_start", Group: "events", To: toAll, Vars: []string{"contest", "value"}},
+		{Key: "contest_end", Group: "events", To: toAll, Vars: []string{"contest", "company", "first", "second", "third"}},
+		{Key: "map_change", Group: "events", To: toAll, Vars: []string{"value"}},
 		{Key: "interval", Group: "times", To: toAll},
 		{Key: "daily", Group: "times", To: toAll},
 		{Key: "calendar", Group: "times", To: toAll},
@@ -142,76 +146,6 @@ func fill(s string, vars map[string]string) string {
 }
 
 func isSpace(r rune) bool { return r == ' ' || r == 0xA0 }
-
-// messagePieces turns a template into what the game script understands: a style and a text.
-func messagePieces(lines [][]msgPiece, vars map[string]string) ([][2]any, error) {
-	type cell struct {
-		r    rune
-		c, f int
-	}
-	rows := [][]cell{}
-	for _, l := range lines {
-		row := []cell{}
-		for _, p := range l {
-			c, f := max(0, slices.Index(msgColours, p.Colour)), max(0, slices.Index(msgFonts, p.Font))
-			for _, r := range fill(p.Text, vars) {
-				if r == '\n' {
-					rows, row = append(rows, row), []cell{}
-					continue
-				}
-				if isSpace(r) && len(row) > 0 && row[len(row)-1].f == f {
-					c = row[len(row)-1].c // the colour of a space cannot be seen
-				} else {
-					c = max(0, slices.Index(msgColours, p.Colour))
-				}
-				row = append(row, cell{r, c, f})
-			}
-		}
-		rows = append(rows, row)
-	}
-	out := [][2]any{}
-	for n, row := range rows {
-		// Without this the game would drop spaces that keep pictures in shape.
-		for i := range row {
-			if row[i].r == ' ' && (i == 0 || i == len(row)-1 || isSpace(row[i-1].r) || isSpace(row[i+1].r)) {
-				row[i].r = 0xA0
-			}
-		}
-		last := n == len(rows)-1
-		if len(row) == 0 {
-			if !last {
-				out = append(out, [2]any{1, ""})
-			}
-			continue
-		}
-		for i := 0; i < len(row); {
-			style, icon := row[i], max(0, slices.Index(msgIcons, row[i].r))
-			var text strings.Builder
-			if icon > 0 {
-				i++
-			}
-			for i < len(row) && row[i].c == style.c && row[i].f == style.f && slices.Index(msgIcons, row[i].r) < 0 {
-				text.WriteRune(row[i].r)
-				i++
-			}
-			id := ((style.f*len(msgColours)+style.c)*len(msgIcons) + icon) * 2
-			if i == len(row) && !last {
-				id++
-			}
-			out = append(out, [2]any{id, text.String()})
-		}
-	}
-	if len(out) == 0 {
-		return nil, codeError("msg_empty")
-	}
-	if len(out) > maxPieces {
-		return nil, codeError("msg_pieces")
-	}
-	if b, err := json.Marshal(out); err != nil || len(b) > maxMessageJSON-300 {
-		return nil, codeError("msg_long")
-	}
-	return out, nil
-}
 
 // codeError is an error the web interface translates.
 type codeError string
@@ -289,7 +223,7 @@ func (r *msgRule) check() (err error) {
 	if r.Enabled && len(r.Texts) == 0 {
 		return codeError("msg_empty")
 	}
-	if utf8.RuneCountInString(r.Name) > 60 || !slices.Contains([]string{"news", "window", "chat"}, r.Via) || !slices.Contains(e.To, r.To) || r.Via == "news" && r.To == "player" {
+	if utf8.RuneCountInString(r.Name) > 60 || !slices.Contains([]string{"news", "window", "chat"}, r.Via) || !slices.Contains(e.To, r.To) || !slices.Contains(msgAligns, r.Align) || r.Via == "news" && r.To == "player" {
 		return codeError("bad_value")
 	}
 	if e.Number == nil {
@@ -421,7 +355,7 @@ type messages struct {
 	rules     []*msgRule
 	turn      map[string]int       // which of its texts a rule sends next
 	sent      map[string]time.Time // when a rule was last used
-	firsts    map[uint32]bool      // connected players who are here for the first time
+	firsts    map[uint32]bool      // connected players: whether they are here for the first time
 
 	sending   sync.Mutex
 	pauseSaid atomic.Bool // the messages about the coming pause are out already
@@ -441,8 +375,13 @@ func (m *messages) load() error {
 			return err
 		}
 	}
-	if done != "2" {
-		if err := m.srv.db.setOption("messages_seeded", "2"); err != nil {
+	if done == "1" || done == "2" { // and in 1.19.0
+		if err := m.seedNew("contest_start", "contest_end", "map_change"); err != nil {
+			return err
+		}
+	}
+	if done != "3" {
+		if err := m.srv.db.setOption("messages_seeded", "3"); err != nil {
 			return err
 		}
 	}
@@ -515,10 +454,11 @@ func (m *messages) vars(s Snapshot, more map[string]string) map[string]string {
 }
 
 type outgoing struct {
-	via, template, text string // text with the values already in
-	vars                map[string]string
-	company             int      // 0 for everyone
-	clients             []uint32 // or only to these players
+	via, template, align string
+	text                 string // text with the values already in
+	vars                 map[string]string
+	company              int      // 0 for everyone
+	clients              []uint32 // or only to these players
 }
 
 // deliver sends a message and says why it had to go to the chat instead, if it did.
@@ -565,13 +505,13 @@ func (m *messages) push(ctx context.Context, o outgoing) (fallback string, err e
 			fallback = "msg_paused"
 		}
 	}
-	var pieces [][2]any
+	var windows [][]styledRow
 	if o.via != "chat" && fallback == "" {
 		vars := map[string]string{"text": o.text}
 		for k, v := range o.vars {
 			vars[k] = v
 		}
-		if pieces, err = messagePieces(compact(m.template(o.template), o.text), vars); err == codeError("msg_long") || err == codeError("msg_pieces") {
+		if windows, err = pcFonts.layout(m.template(o.template), vars, o.via, o.align); err == codeError("msg_long") || err == codeError("msg_pieces") {
 			fallback, err = "msg_long", nil // long rules of the server, for example
 		} else if err != nil {
 			return "", err
@@ -602,7 +542,7 @@ func (m *messages) push(ctx context.Context, o outgoing) (fallback string, err e
 		}
 		return fallback, err
 	}
-	req := map[string]any{"pieces": pieces}
+	req, web := map[string]any{}, []uint32{}
 	if o.via == "window" {
 		to := o.clients
 		if to == nil {
@@ -615,12 +555,52 @@ func (m *messages) push(ctx context.Context, o outgoing) (fallback string, err e
 		if len(to) == 0 {
 			return "", codeError("msg_nobody")
 		}
+		// The live game on the web has other letters.
+		to = slices.DeleteFunc(slices.Clone(to), func(id uint32) bool {
+			i := slices.IndexFunc(s.Clients, func(c Client) bool { return c.ID == id && c.Web })
+			if i >= 0 {
+				web = append(web, id)
+			}
+			return i >= 0
+		})
 		req["clients"] = to
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	_, err = m.srv.script(ctx, o.company, "message", req)
-	return "", err
+	// The first window comes last, so that it lies on the top.
+	show := func(windows [][]styledRow) error {
+		for _, rows := range slices.Backward(windows) {
+			pieces, err := rowPieces(rows)
+			if err != nil {
+				return err
+			}
+			req["pieces"] = pieces
+			if _, err := m.srv.script(ctx, o.company, "message", req); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(web) > 0 {
+		vars := map[string]string{"text": o.text}
+		for k, v := range o.vars {
+			vars[k] = v
+		}
+		other, err := webFonts.layout(m.template(o.template), vars, o.via, o.align)
+		if err != nil {
+			other = windows
+		}
+		all := req["clients"]
+		req["clients"] = web
+		if err := show(other); err != nil {
+			return "", err
+		}
+		if len(all.([]uint32)) == 0 {
+			return "", nil
+		}
+		req["clients"] = all
+	}
+	return "", show(windows)
 }
 
 // chatParts cuts long lines, the game shows at most 900 bytes and players see less.
@@ -705,7 +685,7 @@ func (m *messages) send(ctx context.Context, r *msgRule, h happened, admin strin
 	m.turn[r.ID]++
 	m.mu.Unlock()
 	vars := m.vars(snap, h.vars)
-	o := outgoing{via: r.Via, template: r.Template, text: fill(text, vars), vars: vars}
+	o := outgoing{via: r.Via, template: r.Template, align: r.Align, text: fill(text, vars), vars: vars}
 	e := &msgEntry{Admin: admin, Event: r.Event, Name: r.Name, Via: r.Via, To: "all", Text: o.text}
 	switch r.To {
 	case "player":
@@ -786,6 +766,8 @@ func (c *seenCompany) vehicles() (n int64) {
 
 // watcher compares the state of the game with the one a moment ago.
 type watcher struct {
+	web       map[uint32]bool // administrators in a browser who are here
+	unsure    map[uint32]int  // players about whom nothing is known yet, and for how many rounds
 	m         *messages
 	ready     bool
 	since     time.Time // of the baseline
@@ -896,11 +878,19 @@ func (w *watcher) players(s Snapshot, fresh bool, fire func(happened)) {
 			}
 			continue
 		}
+		w.m.mu.RLock()
+		first, known := w.m.firsts[c.ID]
+		w.m.mu.RUnlock()
+		if !known && w.unsure[c.ID] < 30 { // the server is slow while somebody loads the map
+			if w.unsure == nil {
+				w.unsure = map[uint32]int{}
+			}
+			w.unsure[c.ID]++
+			continue
+		}
+		delete(w.unsure, c.ID)
 		w.here[c.ID] = c
 		h := happened{event: "player_joined", vars: map[string]string{"player": c.Name}, client: c.ID, company: c.Company}
-		w.m.mu.RLock()
-		first := w.m.firsts[c.ID]
-		w.m.mu.RUnlock()
 		if first {
 			first := h
 			first.event = "player_first"
@@ -908,6 +898,7 @@ func (w *watcher) players(s Snapshot, fresh bool, fire func(happened)) {
 		}
 		fire(h)
 	}
+	w.preview(s, fresh, fire)
 	for id, c := range w.here {
 		if !now[id] {
 			delete(w.here, id)

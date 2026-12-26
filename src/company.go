@@ -78,9 +78,11 @@ func (s *server) rememberPlayer(ctx context.Context, c Client) {
 	}
 	if res, err := s.db.db.Exec(`INSERT INTO players (pubkey,name,seen) VALUES (?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),seen=VALUES(seen)`, key, c.Name, time.Now().UTC()); err != nil {
 		log.Printf("players: %v", err)
-	} else if n, err := res.RowsAffected(); err == nil && n == 1 { // two when the row was there
+	} else if n, err := res.RowsAffected(); err == nil { // two when the row was there
 		s.messages.mu.Lock()
-		s.messages.firsts[c.ID] = true
+		if _, known := s.messages.firsts[c.ID]; !known { // the game tells about a player more than once
+			s.messages.firsts[c.ID] = n == 1
+		}
 		s.messages.mu.Unlock()
 	}
 	if err := s.syncOpen(ctx); err != nil {
@@ -311,7 +313,7 @@ func (s *server) chatCommand(m ChatMessage) bool {
 	}
 	f := strings.Fields(m.Text)
 	cmd := strings.ToLower(f[0])
-	if cmd != "!join" && cmd != "!password" && cmd != "!help" && !slices.Contains(staffCommands, cmd) {
+	if cmd != "!join" && cmd != "!password" && cmd != "!help" && !slices.Contains(staffCommands, cmd) && !s.rules.command(cmd) {
 		return false
 	}
 	// The history shows the command, but never a password.
@@ -331,8 +333,12 @@ func (s *server) chatCommand(m ChatMessage) bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		for _, l := range s.runChatCommand(ctx, m, cmd, f[1:]) {
+		lines := s.runChatCommand(ctx, m, cmd, f[1:])
+		for _, l := range lines {
 			s.game.tell(m.client, l)
+		}
+		if m.Kind == "chat" && !strings.Contains(strings.Join(lines, " "), "veryone could read") {
+			s.rules.hintPrivate(m.client, cmd, len(f) > 1)
 		}
 	}()
 	return true
@@ -355,6 +361,9 @@ func (s *server) runChatCommand(ctx context.Context, m ChatMessage, cmd string, 
 		return nil
 	}
 	public := m.Kind == "chat"
+	if s.rules.command(cmd) {
+		return s.rules.runCommand(ctx, who, cmd, strings.TrimSpace(strings.TrimPrefix(m.Text, strings.Fields(m.Text)[0])))
+	}
 	if slices.Contains(staffCommands, cmd) {
 		_, rest, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
 		return s.runStaffCommand(ctx, who, cmd, strings.TrimSpace(rest))
@@ -420,7 +429,7 @@ func (s *server) runChatCommand(ctx context.Context, m ChatMessage, cmd string, 
 	case roleModerator:
 		help = append(help, staffHelp...)
 	}
-	return help
+	return append(help, s.rules.commandHelp()...)
 }
 
 // Changes inside a company are carried out by a small game script, because the

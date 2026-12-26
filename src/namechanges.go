@@ -80,6 +80,13 @@ func (w *nameWatch) change(c Client, name string, joined bool, now time.Time, wi
 	return len(h.at) > allowed
 }
 
+func (w *nameWatch) byServer(id uint32, name string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	given, ok := w.served[id]
+	return ok && given == name
+}
+
 // tidy forgets clients that are gone and players who have not been here for a day.
 func (w *nameWatch) tidy(here map[uint32]bool, now time.Time) {
 	w.mu.Lock()

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 /* ---- the originals ---- */
@@ -123,7 +124,7 @@ func banner(word, colour string) (out [][]msgPiece) {
 }
 
 // builtinRules have no texts, the web interface offers them in the language of the administrator.
-func builtinRules(ids map[string]string) []*msgRule {
+func builtinRules(ids map[string]string, lang string) []*msgRule {
 	r := func(event, via, to, template string, more func(*msgRule)) *msgRule {
 		e := msgEventOf(event)
 		x := &msgRule{Event: event, Via: via, To: to, Template: ids[template], Texts: []string{}, Days: []int{}, Delay: e.Delay, MinPlayers: 0}
@@ -135,6 +136,7 @@ func builtinRules(ids map[string]string) []*msgRule {
 		}
 		return x
 	}
+	sent := func(x *msgRule) { x.Enabled, x.Texts = true, []string{ruleEventText(x.Event, lang)} } // the rule behind them is off
 	return []*msgRule{
 		r("player_first", "window", "player", "train", nil),
 		r("player_joined", "chat", "player", "train", nil),
@@ -154,6 +156,9 @@ func builtinRules(ids map[string]string) []*msgRule {
 		r("new_year", "news", "all", "front", nil),
 		r("year_reached", "news", "all", "front", nil),
 		r("town_population", "news", "all", "city", nil),
+		r("contest_start", "news", "all", "trophy", sent),
+		r("contest_end", "news", "all", "trophy", sent),
+		r("map_change", "news", "all", "warning", sent),
 		r("interval", "chat", "all", "plain", func(x *msgRule) { x.Minutes, x.MinPlayers = 60, 1 }),
 		r("daily", "news", "all", "icons", func(x *msgRule) { x.Time, x.MinPlayers = "20:00", 1 }),
 		r("calendar", "news", "all", "tree", func(x *msgRule) { x.Time, x.Date = "18:00", "12-24" }),
@@ -193,7 +198,7 @@ func (m *messages) seed(rules bool) error {
 	if err != nil || len(old) > 0 {
 		return err
 	}
-	for _, r := range builtinRules(ids) {
+	for _, r := range builtinRules(ids, m.rulesLang()) {
 		r.ID = newID()
 		if err := db.saveMsgItem("message_rules", r.ID, r); err != nil {
 			return err
@@ -215,7 +220,7 @@ func (m *messages) seedNew(events ...string) error {
 			ids["plain"] = t.ID
 		}
 	}
-	for _, r := range builtinRules(ids) {
+	for _, r := range builtinRules(ids, m.rulesLang()) {
 		if !slices.Contains(events, r.Event) {
 			continue
 		}
@@ -272,6 +277,11 @@ func (m *messages) sample(r *msgRule) (map[string]string, int) {
 		v["value"] = "50 %"
 	case "company_opened", "company_expired":
 		v["value"] = "7"
+	case "map_change":
+		v["value"] = "10"
+	case "contest_start", "contest_end":
+		en := m.srv.rules.current().Lang != "cs"
+		v["contest"], v["value"] = contestName(0, map[bool]string{true: "en", false: "cs"}[en]), time.Now().AddDate(0, 0, 7).Format("2006-01-02 15:04")
 	default:
 		v["value"] = thousands(digits(r.Number))
 	}
@@ -299,6 +309,8 @@ func (s *server) postMessages(w http.ResponseWriter, r *http.Request, a *Admin) 
 		Template           *msgTemplate
 		Rule               *msgRule
 		Via, To, Text, Use string
+		Align              string
+		Vars               map[string]string
 		Client             uint32
 		Company            int
 	}
@@ -309,8 +321,30 @@ func (s *server) postMessages(w http.ResponseWriter, r *http.Request, a *Admin) 
 	out := map[string]any{"ok": true}
 	var err error
 	switch in.Action {
+	case "preview": // the same as in the game, with values from the browser
+		vars := map[string]string{}
+		for k, v := range in.Vars {
+			vars[k] = cleanMessage(v)
+		}
+		vars["rules"] = s.rules.text()
+		if utf8.RuneCountInString(in.Text) > maxMessageText || !slices.Contains(msgAligns, in.Align) {
+			fail(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		vars["text"] = fill(cleanMessage(in.Text), vars)
+		shown := [][][]msgPiece{}
+		rows, err := pcFonts.layout(m.template(in.Use), vars, in.Via, in.Align)
+		if err != nil {
+			messageFail(w, err)
+			return
+		}
+		for _, p := range rows {
+			shown = append(shown, shownRows(p))
+		}
+		reply(w, map[string]any{"pages": shown})
+		return
 	case "send":
-		out["fallback"], err = m.sendNow(r, a, in.Via, in.To, in.Use, in.Text, in.Client, in.Company)
+		out["fallback"], err = m.sendNow(r, a, in.Via, in.To, in.Use, in.Align, in.Text, in.Client, in.Company)
 	case "template":
 		if in.Template == nil {
 			err = codeError("bad_request")
@@ -447,7 +481,7 @@ func (t *msgTemplate) title() string {
 	return t.Builtin
 }
 
-func (m *messages) sendNow(r *http.Request, a *Admin, via, to, template, text string, client uint32, company int) (string, error) {
+func (m *messages) sendNow(r *http.Request, a *Admin, via, to, template, align, text string, client uint32, company int) (string, error) {
 	texts, err := cleanTexts([]string{text})
 	if err != nil {
 		return "", err
@@ -457,7 +491,7 @@ func (m *messages) sendNow(r *http.Request, a *Admin, via, to, template, text st
 	}
 	s := m.srv.game.snapshot()
 	vars := m.vars(s, nil)
-	o := outgoing{via: via, template: template, text: fill(texts[0], vars), vars: vars}
+	o := outgoing{via: via, template: template, align: align, text: fill(texts[0], vars), vars: vars}
 	e := &msgEntry{Admin: a.Name, Via: via, To: "all", Text: o.text}
 	switch to {
 	case "all":
@@ -476,7 +510,7 @@ func (m *messages) sendNow(r *http.Request, a *Admin, via, to, template, text st
 	default:
 		return "", codeError("bad_request")
 	}
-	if !slices.Contains([]string{"news", "window", "chat"}, via) || via == "news" && to == "player" {
+	if !slices.Contains([]string{"news", "window", "chat"}, via) || !slices.Contains(msgAligns, align) || via == "news" && to == "player" {
 		return "", codeError("bad_request")
 	}
 	if e.Fallback, err = m.deliver(r.Context(), o); err != nil {

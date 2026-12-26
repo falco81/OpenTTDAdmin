@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.19.0 (2026-12-26)
+
+* Messages: the text of every message can lie on the left, in the middle or on the right. The preview shows it exactly as
+  the server lays it out. Long texts come in several windows, because windows of the game cannot scroll, and keep the
+  look of the template
+* New rules, all off at first: votes of players to disconnect somebody or to pause the game, a repeated contest of
+  companies with winners and a prize, a new map in a certain year or at a certain company value, places for regular
+  players, a notice for owners who come back, a hint about private commands, a preview of welcomes and warnings for
+  administrators in the live game
+* New automatic messages: a contest starts, a contest ends, the map is ending
+* Fixed: now and then a new player did not get the message for the first visit
+* Windows of messages are laid out separately for the live game on the web, which has other letters, and big pictures
+  made of letters are cut to fit into them
+* History of players: names given by the server and tags of roles are recorded
+
 ## 1.18.0 (2026-12-26)
 
 * New rule **Changing the name often**: who changes the name more than 3 times in 10 minutes is warned and then

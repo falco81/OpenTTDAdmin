@@ -85,14 +85,14 @@ func TestOriginalMessages(t *testing.T) {
 			}
 		}
 	}
-	for _, r := range builtinRules(ids) {
+	for _, r := range builtinRules(ids, "en") {
 		if r.Template == "" {
 			t.Errorf("%s has no template", r.Event)
 		}
 		if err := r.check(); err != nil {
 			t.Errorf("%s: %v", r.Event, err)
 		}
-		if r.Enabled = true; r.check() == nil {
+		if r.Enabled, r.Texts = true, nil; r.check() == nil {
 			t.Errorf("%s can be on without a text", r.Event)
 		}
 	}
@@ -147,6 +147,12 @@ func TestWatcher(t *testing.T) {
 	step(`player_first{"player":"New"}`, `player_joined{"player":"New"}`)
 	s.Clients = s.Clients[1:]
 	step(`player_left{"player":"Old"}`)
+	s.Clients = append(s.Clients, Client{ID: 9, Name: "Slow", joined: true})
+	step() // the server does not know yet who it is
+	m.firsts[9] = true
+	step(`player_first{"player":"Slow"}`, `player_joined{"player":"Slow"}`)
+	s.Clients = s.Clients[:len(s.Clients)-1]
+	step(`player_left{"player":"Slow"}`)
 	s.Companies = append(s.Companies, Company{ID: 2, Name: "B", Founded: 9, Value: 1})
 	step()
 	step(`company_new{"company":"B","player":""}`)

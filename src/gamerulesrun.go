@@ -34,7 +34,11 @@ type rules struct {
 	named   map[uint32]time.Time // since when somebody has a standard name
 	watched map[uint32]time.Time // since when somebody only watches
 
-	names nameWatch
+	names   nameWatch
+	votes   votes
+	contest contest
+	newMap  mapPlan
+	guests  guests
 
 	chatMu sync.Mutex
 	warned map[string]*warnings
@@ -186,18 +190,46 @@ func (r *rules) look(ctx context.Context, s Snapshot, now time.Time) error {
 		r.loads, r.since, r.looked = s.Game.Loads, now, time.Time{}
 		r.known, r.born = map[string]bool{}, map[string]time.Time{}
 		r.named, r.watched = map[uint32]time.Time{}, map[uint32]time.Time{}
+		r.guests.met = map[uint32]bool{}
+		r.setPlan(mapPlan{})
 	}
 	r.release(ctx, now)
+	r.votes.look(ctx, r, s, now)
 	// Companies arrive one after another, and players need a while to come back after a load.
 	if now.Sub(r.since) < 10*time.Second {
 		for _, c := range s.Companies {
 			r.known[fmt.Sprint(eraKey(s, c))] = true
 		}
+		for _, c := range s.Clients {
+			r.guests.met[c.ID] = true
+		}
 		return nil
 	}
 	g := r.current()
+	r.welcome(ctx, g, s)
 	r.visitors(ctx, g, s, now)
-	return errors.Join(r.founded(ctx, g, s, now), r.claims(ctx, g, s), r.away(ctx, g, s, now))
+	return errors.Join(r.contest.look(ctx, r, g, s, now), r.planMap(ctx, g, s, now), r.founded(ctx, g, s, now), r.claims(ctx, g, s), r.away(ctx, g, s, now))
+}
+
+// welcome looks at players who have just come.
+func (r *rules) welcome(ctx context.Context, g *gameRules, s Snapshot) {
+	here := map[uint32]bool{}
+	for _, c := range s.Clients {
+		here[c.ID] = true
+		if r.guests.met[c.ID] || c.Web || c.Key == "" || !c.joined {
+			continue
+		}
+		r.guests.met[c.ID] = true
+		if r.noPlace(ctx, g, s, c) {
+			continue
+		}
+		r.ownerNotice(g, s, c)
+	}
+	for id := range r.guests.met {
+		if !here[id] {
+			delete(r.guests.met, id)
+		}
+	}
 }
 
 var standardName = regexp.MustCompile(`(?i)^(player|hráč)( ?#?\d+)?$`)
@@ -584,14 +616,30 @@ func (r *rules) away(ctx context.Context, g *gameRules, s Snapshot, now time.Tim
 
 var settingValue = regexp.MustCompile(`is:? '?(\d+)`)
 
-func (r *rules) places(ctx context.Context) int {
-	out, err := r.srv.game.rcon(ctx, "setting network.max_companies")
+// limit reads a number from the settings of the game.
+func (r *rules) limit(ctx context.Context, setting string, standard int) int {
+	out, err := r.srv.game.rcon(ctx, "setting "+setting)
 	if m := settingValue.FindStringSubmatch(strings.Join(out, " ")); err == nil && m != nil {
 		if n, _ := strconv.Atoi(m[1]); n > 0 {
-			return min(n, standardMax)
+			return n
 		}
 	}
-	return standardMax
+	return standard
+}
+
+func (r *rules) places(ctx context.Context) int {
+	return min(r.limit(ctx, "network.max_companies", standardMax), standardMax)
+}
+
+// sayAll writes to everybody in the language of the rules.
+func (r *rules) sayAll(en, cs string) {
+	for _, t := range r.said(en, cs) {
+		if err := r.srv.game.announce(3, 0, 0, t); err != nil {
+			log.Printf("rules: %v", err)
+			return
+		}
+		r.srv.history.told("notice", nil, 0, t)
+	}
 }
 
 func (r *rules) open(ctx context.Context, c Company, idle int64, rule string) error {
@@ -795,6 +843,10 @@ func (r *rules) chat(m ChatMessage) {
 			who = c
 		}
 	}
+	if who.Web && who.ID != 0 && g.on("admin_preview") {
+		r.previewChat(g, who, m.Text)
+		return
+	}
 	if who.ID == 0 || who.Web || r.srv.roleOf(who.Key) != "" {
 		return
 	}
@@ -938,6 +990,8 @@ func (s *server) getRules(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	type shown struct {
 		*ruleDef
 		ruleState
+		Values   map[string]int64  `json:"options,omitempty"`
+		Defs     []option          `json:"optionDefs,omitempty"`
 		Useful   bool              `json:"useful"`
 		Sentence map[string]string `json:"sentence"`
 		Standard map[string]string `json:"standard"`
@@ -948,7 +1002,7 @@ func (s *server) getRules(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		v := g.Rules[d.Key]
 		plain := v
 		plain.Text = ""
-		x := shown{d, v, g.useful(d.Key), map[string]string{}, map[string]string{}}
+		x := shown{d, v, v.Options, d.Options, g.useful(d.Key), map[string]string{}, map[string]string{}}
 		for _, l := range []string{"en", "cs"} {
 			x.Sentence[l], x.Standard[l] = d.sentence(v, l), d.sentence(plain, l)
 		}
@@ -1001,7 +1055,7 @@ func (s *server) getRules(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		oops(w, err)
 		return
 	}
-	reply(w, map[string]any{"lang": g.Lang, "rules": list, "own": g.Own, "text": g.text(), "companies": firms, "uses": uses, "log": done})
+	reply(w, map[string]any{"contest": s.rules.contest.shown(snap), "map": s.rules.plannedMap(), "lang": g.Lang, "rules": list, "own": g.Own, "text": g.text(), "companies": firms, "uses": uses, "log": done})
 }
 
 func (s *server) postRules(w http.ResponseWriter, r *http.Request, a *Admin) {
@@ -1060,7 +1114,11 @@ func (s *server) postRules(w http.ResponseWriter, r *http.Request, a *Admin) {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	if err := g.check(); err != nil {
+	err = g.check()
+	if year := g.opt(mapRule, "year"); err == nil && g.on(mapRule) && year > 0 && s.startingYear() >= year {
+		err = codeError("rules_map_year")
+	}
+	if err != nil {
 		messageFail(w, err)
 		return
 	}

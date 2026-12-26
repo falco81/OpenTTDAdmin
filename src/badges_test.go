@@ -47,9 +47,10 @@ func TestTaggedClient(t *testing.T) {
 		g.handle(srvClientUpd, &reader{b: p.b[1:]})
 	}
 	upd("[Admin] Falco")
-	if c := g.clients[7]; c.Name != "Falco" || c.raw != "[Admin] Falco" || len(said) != 0 {
+	if c := g.clients[7]; c.Name != "Falco" || c.raw != "[Admin] Falco" || len(said) != 1 || said[0].Kind != "tagged" || said[0].Text != "[Admin] Falco" {
 		t.Fatalf("%+v %+v", c, said)
 	}
+	said = nil
 	upd("Fred")
 	if len(said) != 1 || said[0].Kind != "rename" || said[0].Text != "Fred" {
 		t.Fatalf("%+v", said)
