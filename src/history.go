@@ -358,14 +358,16 @@ func (s *store) pastPlayers() ([]*pastPlayer, error) {
 }
 
 type pastVisit struct {
-	ID     int64         `json:"id"`
-	Name   string        `json:"name"`
-	IP     string        `json:"ip"`
-	Web    bool          `json:"web"`
-	Start  time.Time     `json:"start"`
-	End    *time.Time    `json:"end"`
-	Reason string        `json:"reason"`
-	Lines  []ChatMessage `json:"lines"`
+	ID      int64         `json:"id"`
+	Name    string        `json:"name"`
+	IP      string        `json:"ip"`
+	Web     bool          `json:"web"`
+	Start   time.Time     `json:"start"`
+	End     *time.Time    `json:"end"`
+	Reason  string        `json:"reason"`
+	Lines   []ChatMessage `json:"lines"`
+	All     []logLine     `json:"all"`     // what everybody did in the meantime
+	Earlier bool          `json:"earlier"` // there is more of it
 }
 
 func ownKey(key string) string {
@@ -500,7 +502,7 @@ func (s *server) getHistoryPlayers(w http.ResponseWriter, r *http.Request, _ *Ad
 	}
 	var lines, visits int64
 	s.db.db.QueryRow(`SELECT (SELECT COUNT(*) FROM chat),(SELECT COUNT(*) FROM visits)`).Scan(&lines, &visits)
-	reply(w, map[string]any{"players": list, "days": s.db.historyDays(), "lines": lines, "visits": visits, "bans": s.rules.bansNow()})
+	reply(w, map[string]any{"players": list, "days": s.db.historyDays(), "lines": lines, "visits": visits, "bans": s.rules.bansNow(), "tags": s.badges.all()})
 }
 
 func (s *server) getHistoryPlayer(w http.ResponseWriter, r *http.Request, _ *Admin) {
@@ -515,6 +517,12 @@ func (s *server) getHistoryPlayer(w http.ResponseWriter, r *http.Request, _ *Adm
 	if err != nil {
 		oops(w, err)
 		return
+	}
+	for _, v := range visits {
+		if v.All, v.Earlier, err = s.db.meanwhile(v, 0, linesAtOnce); err != nil {
+			oops(w, err)
+			return
+		}
 	}
 	out := map[string]any{"key": key, "visits": visits, "more": len(visits) == visitsAtOnce}
 	if before == 0 {
@@ -542,43 +550,6 @@ func (s *server) getHistoryPlayer(w http.ResponseWriter, r *http.Request, _ *Adm
 	reply(w, out)
 }
 
-// getHistorySearch finds words in the chat of all players, also in lines from before the history of players.
-func (s *server) getHistorySearch(w http.ResponseWriter, r *http.Request, _ *Admin) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if utf8.RuneCountInString(q) < 2 {
-		fail(w, http.StatusBadRequest, "history_short")
-		return
-	}
-	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
-	rows, err := s.db.db.Query(`SELECT c.id,c.time,c.kind,c.author,c.company,c.text,IFNULL(v.pubkey,'?') FROM chat c LEFT JOIN visits v ON v.id=c.visit
-		WHERE c.text LIKE ? AND c.kind IN ('chat','team','private','admin','admin_private','admin_company') ORDER BY c.id DESC LIMIT 300`, like)
-	if err != nil {
-		oops(w, err)
-		return
-	}
-	defer rows.Close()
-	type found struct {
-		ChatMessage
-		Key string `json:"key"`
-	}
-	out := []found{}
-	for rows.Next() {
-		var f found
-		if err := rows.Scan(&f.ID, &f.Time, &f.Kind, &f.Author, &f.Company, &f.Text, &f.Key); err != nil {
-			oops(w, err)
-			return
-		}
-		switch f.Key {
-		case "":
-			f.Key = noKey
-		case "?":
-			f.Key = ""
-		}
-		out = append(out, f)
-	}
-	reply(w, out)
-}
-
 // getHistoryFile gives everything about one player as a text.
 func (s *server) getHistoryFile(w http.ResponseWriter, r *http.Request, a *Admin) {
 	key := r.URL.Query().Get("key")
@@ -590,6 +561,12 @@ func (s *server) getHistoryFile(w http.ResponseWriter, r *http.Request, a *Admin
 	if err != nil {
 		oops(w, err)
 		return
+	}
+	for _, v := range visits {
+		if v.All, _, err = s.db.meanwhile(v, 0, 1<<30); err != nil {
+			oops(w, err)
+			return
+		}
 	}
 	names := map[int]string{}
 	for _, c := range s.game.snapshot().Companies {
@@ -630,20 +607,8 @@ func historyText(name, key string, visits []*pastVisit, companies map[int]string
 			fmt.Fprintf(b, "  (%s)", v.Reason)
 		}
 		b.WriteString("\n")
-		for _, m := range v.Lines {
-			fmt.Fprintf(b, "%s  ", m.Time.Local().Format(form))
-			switch m.Kind {
-			case "chat":
-				fmt.Fprintf(b, "%s: %s\n", m.Author, m.Text)
-			case "team", "private", "admin_private":
-				fmt.Fprintf(b, "[%s] %s: %s\n", m.Kind, m.Author, m.Text)
-			case "company":
-				fmt.Fprintf(b, "* joined company %s\n", company(m.Company))
-			case "rename":
-				fmt.Fprintf(b, "* changed the name from %s to %s\n", m.Author, m.Text)
-			default:
-				fmt.Fprintf(b, "* %s %s\n", m.Kind, m.Text)
-			}
+		for _, m := range v.All {
+			b.WriteString(m.Time.Local().Format(form) + "  " + plainLine(m.ChatMessage, company) + "\n")
 		}
 	}
 	return b.String()

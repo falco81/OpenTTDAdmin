@@ -448,6 +448,7 @@ const playerItems = (c) => [c.name, [t('write'), () => players.write(c)], S.comp
 /* ---- chat ---- */
 async function loadChat() { const d = await api('chat'), last = d.length ? d[0].id : 0; S.chat = d.slice().reverse().concat(S.chat.filter((m) => m.id > last)); S.chatEnd = d.length < 100; if (S.view === 'chat') refreshView(); }
 /** What happened to a player, in words. */
+const toldTo = (m) => `${t('pl_server')} → ${m.author || (m.company ? companyName(m.company) : t('everyone'))}`;
 function eventText(m) {
   if (m.kind === 'rename') return t('c_rename') + ': ' + m.text;
   if (m.kind === 'company') return t('c_company') + ' ' + (m.company ? companyName(m.company) : '');
@@ -458,12 +459,12 @@ function eventText(m) {
   return t('c_' + m.kind) + (m.kind === 'money' && m.text ? ': ' + m.text : '');
 }
 function chatLine(m) {
-  const event = ['join', 'leave', 'rename', 'spectate', 'company', 'newcompany', 'kicked', 'money', 'rule_warned', 'rule_kick', 'rule_ban', 'command'].includes(m.kind);
+  const event = ['join', 'leave', 'rename', 'spectate', 'company', 'newcompany', 'kicked', 'money', 'rule_warned', 'rule_kick', 'rule_ban', 'command', 'paused', 'unpaused'].includes(m.kind), told = ['answer', 'notice'].includes(m.kind);
   const today = new Date(m.time).toDateString() === new Date().toDateString();
   const tag = {private: 'c_private', admin_private: 'c_private', team: 'c_team', admin_company: 'c_team'}[m.kind];
   const who = S.clients.find((c) => c.name === m.author);
-  return h('div', {oncontextmenu: contextMenu(() => (who ? [...playerItems(who), null] : [m.author]).concat([[t('copy_message'), () => copyText(m.text)]])), class: 'msg' + (event ? ' event' : '') + (m.kind.startsWith('rule_') ? ' trouble' : '') + (m.kind.startsWith('admin') ? ' mine' : '')}, h('time', {}, today ? clock(m.time) : when(m.time)),
-    h('span', {}, h('b', {}, m.author), ' ', tag ? [h('span', {class: 'tag'}, t(tag) + (m.kind === 'admin_company' || m.kind === 'team' ? ': ' + companyName(m.company) : '')), ' '] : null, event ? eventText(m) : m.text));
+  return h('div', {oncontextmenu: contextMenu(() => (who ? [...playerItems(who), null] : [m.author]).concat([[t('copy_message'), () => copyText(m.text)]])), class: 'msg' + (event ? ' event' : told ? ' told' : '') + (m.kind.startsWith('rule_') ? ' trouble' : '') + (m.kind.startsWith('admin') ? ' mine' : '')}, h('time', {}, today ? clock(m.time) : when(m.time)),
+    h('span', {}, h('b', {}, told ? toldTo(m) : m.author || t('pl_server')), ' ', tag ? [h('span', {class: 'tag'}, t(tag) + (m.kind === 'admin_company' || m.kind === 'team' ? ': ' + companyName(m.company) : '')), ' '] : null, event ? eventText(m) : m.text));
 }
 function appendChat(m) { const b = $('chat-lines'); if (!b) return; const e = b.querySelector('.empty'); if (e) e.remove(); const end = b.scrollTop + b.clientHeight > b.scrollHeight - 40; b.append(chatLine(m)); if (end) b.scrollTop = b.scrollHeight; }
 PAGES.chat = () => {

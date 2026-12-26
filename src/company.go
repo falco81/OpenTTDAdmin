@@ -314,6 +314,20 @@ func (s *server) chatCommand(m ChatMessage) bool {
 	if cmd != "!join" && cmd != "!password" && cmd != "!help" && !slices.Contains(staffCommands, cmd) {
 		return false
 	}
+	// The history shows the command, but never a password.
+	entry := m
+	entry.Kind = "command"
+	if cmd == "!join" || cmd == "!password" {
+		entry.Text = cmd
+		if len(f) == 3 && cmd == "!join" {
+			entry.Text += " " + f[1]
+		}
+		if len(f) > 1 {
+			entry.Text += " …"
+		}
+	}
+	s.history.line(&entry)
+	s.history.store(entry)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

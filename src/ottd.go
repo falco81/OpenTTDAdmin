@@ -10,7 +10,9 @@ import (
 	"io"
 	"log"
 	"net"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,7 +70,8 @@ type Client struct {
 	Web     bool   `json:"web"`
 	Key     string `json:"key"` // public key, known shortly after the player joined
 
-	joined bool // has the map and sees the game
+	joined bool   // has the map and sees the game
+	raw    string // the name in the game, with the tag of a role
 }
 
 // Company is the live state of one company.
@@ -128,6 +131,8 @@ type Game struct {
 	password func() (string, error)
 	hub      *Hub
 	onChat   func(ChatMessage)
+	bare     func(string) string  // the name of a player without the tag of a role
+	onTell   func(uint32, string) // the interface wrote to one player
 	onReady  func()
 	onClient func(Client)
 	onClosed func(company int, era string)
@@ -156,7 +161,7 @@ type Game struct {
 
 func newGame(addr string, password func() (string, error), hub *Hub) *Game {
 	return &Game{addr: addr, password: password, hub: hub,
-		onChat: func(ChatMessage) {}, onClient: func(Client) {}, onClosed: func(int, string) {}, isOpen: func(int, string) bool { return false },
+		bare: cleanText, onChat: func(ChatMessage) {}, onClient: func(Client) {}, onClosed: func(int, string) {}, isOpen: func(int, string) bool { return false },
 		clients: map[uint32]*Client{}, companies: map[int]*Company{}, closed: map[int]int{}, scriptJobs: map[int]*scriptJob{}}
 }
 
@@ -180,12 +185,14 @@ func (r *reader) boolean() bool { return r.u8() != 0 }
 func (r *reader) u16() uint16   { return binary.LittleEndian.Uint16(r.take(2)) }
 func (r *reader) u32() uint32   { return binary.LittleEndian.Uint32(r.take(4)) }
 func (r *reader) i64() int64    { return int64(binary.LittleEndian.Uint64(r.take(8))) }
-func (r *reader) str() string {
+func (r *reader) str() string   { return cleanText(r.rawStr()) }
+
+func (r *reader) rawStr() string {
 	for i, c := range r.b {
 		if c == 0 {
 			s := string(r.b[:i])
 			r.b = r.b[i+1:]
-			return cleanText(s)
+			return s
 		}
 	}
 	r.bad = true
@@ -427,7 +434,8 @@ func (g *Game) handle(t int, r *reader) {
 		g.info.Date = gameDate(r.u32())
 		g.lastDate = time.Now()
 	case srvClientInfo:
-		c := &Client{ID: r.u32(), IP: r.str(), Name: r.str()}
+		c := &Client{ID: r.u32(), IP: r.str(), raw: r.rawStr()}
+		c.Name = g.bare(c.raw)
 		r.u8()
 		r.u32()
 		c.Company = companyNo(r.u8())
@@ -450,7 +458,8 @@ func (g *Game) handle(t int, r *reader) {
 		}
 		changed = false
 	case srvClientUpd:
-		id, name, co := r.u32(), r.str(), companyNo(r.u8())
+		id, raw, co := r.u32(), r.rawStr(), companyNo(r.u8())
+		name := g.bare(raw)
 		if c := g.clients[id]; c != nil {
 			if c.Name != name && g.onClient != nil {
 				go g.onClient(Client{ID: id, Name: name})
@@ -463,7 +472,7 @@ func (g *Game) handle(t int, r *reader) {
 			case c.Company != co:
 				event = &ChatMessage{Kind: "company", Author: name, Company: co, client: id}
 			}
-			c.Name, c.Company = name, co
+			c.Name, c.raw, c.Company = name, raw, co
 		}
 	case srvClientQuit, srvClientErr:
 		id := r.u32()
@@ -549,6 +558,15 @@ func (g *Game) handle(t int, r *reader) {
 				g.setPaused(true, strings.Contains(text, "manual"))
 			case strings.HasPrefix(text, "unpaused"):
 				g.setPaused(false, false)
+			}
+		}
+		if m := playerConsole.FindStringSubmatch(line); m != nil {
+			id, _ := strconv.ParseUint(m[1], 10, 32)
+			g.mu.RLock()
+			c := g.clients[uint32(id)]
+			g.mu.RUnlock()
+			if c != nil {
+				g.onChat(ChatMessage{Kind: "command", Author: c.Name, Company: c.Company, Text: "rcon " + secretArg.ReplaceAllString(m[2], "${1}…"), client: c.ID})
 			}
 		}
 		g.hub.broadcast("console", map[string]string{"origin": origin, "text": chatPassword.ReplaceAllString(line, "${1} …")})
@@ -702,18 +720,28 @@ func (g *Game) say(from, target string, id int, text string) error {
 	return errors.New("unknown chat target")
 }
 
+// playerConsole is a command from the console of a player's game.
+var playerConsole = regexp.MustCompile(`\[rcon\] Client-id (\d+) executed: (.*)`)
+
 func (g *Game) setPaused(on, manual bool) {
 	g.mu.Lock()
-	changed := g.info.Paused != on
+	changed, byHand := g.info.Paused != on, g.info.Manual != (on && manual)
 	g.info.Paused, g.info.Manual = on, on && manual
 	g.mu.Unlock()
 	if changed {
 		g.publish()
 	}
+	// Pauses for connecting players come and go all the time.
+	if byHand && g.onChat != nil {
+		g.onChat(ChatMessage{Kind: map[bool]string{true: "paused", false: "unpaused"}[on && manual]})
+	}
 }
 
 // tell sends a private message to one player.
 func (g *Game) tell(id uint32, text string) {
+	if g.onTell != nil {
+		g.onTell(id, text)
+	}
 	g.send(pkt(admChat).u8(5).u8(2).u32(id).str(text))
 }
 

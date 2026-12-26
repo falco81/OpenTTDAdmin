@@ -24,10 +24,10 @@ func TestHistoryText(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	text := historyText("Bob", strings.Repeat("A", 64), []*pastVisit{
 		{Name: "Bob", IP: "192.0.2.7", Start: at.Add(time.Hour), Lines: []ChatMessage{}},
-		{Name: "Bob", IP: "192.0.2.1", Start: at, End: &at, Reason: "kicked", Lines: []ChatMessage{{Time: at, Kind: "chat", Author: "Bob", Text: "hello"}, {Time: at, Kind: "company", Author: "Bob", Company: 3}}},
+		{Name: "Bob", IP: "192.0.2.1", Start: at, End: &at, Reason: "kicked", All: []logLine{{ChatMessage: ChatMessage{Time: at, Kind: "chat", Author: "Bob", Text: "hello"}}, {ChatMessage: ChatMessage{Time: at, Kind: "company", Author: "Bob", Company: 3}}}},
 	}, map[int]string{3: "Rail"})
 	a, b := strings.Index(text, "192.0.2.1"), strings.Index(text, "192.0.2.7")
-	if a < 0 || b < a || !strings.Contains(text, "Bob: hello") || !strings.Contains(text, "* joined company Rail (#3)") || !strings.Contains(text, "(kicked)") || !strings.Contains(text, "still here") {
+	if a < 0 || b < a || !strings.Contains(text, "Bob: hello") || !strings.Contains(text, "* Bob joined company Rail (#3)") || !strings.Contains(text, "(kicked)") || !strings.Contains(text, "still here") {
 		t.Error(text)
 	}
 }

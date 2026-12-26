@@ -148,7 +148,6 @@ func findPlayer(text string, list []Client) (who Client, reason string, ok bool)
 }
 
 func (s *server) runStaffCommand(ctx context.Context, who Client, cmd, rest string) []string {
-	s.history.add("command", who, strings.TrimSpace(cmd+" "+rest))
 	role := s.roleOf(who.Key)
 	if role != roleAdmin && role != roleModerator {
 		return []string{"You may not do this."}
@@ -163,7 +162,7 @@ func (s *server) runStaffCommand(ctx context.Context, who Client, cmd, rest stri
 			return []string{broken}
 		}
 	default:
-		c, reason, ok := findPlayer(rest, s.game.snapshot().Clients)
+		c, reason, ok := findPlayer(s.badges.bare(rest), s.game.snapshot().Clients)
 		if !ok {
 			return []string{"There is no such player. Write the whole name or # and the number of the client."}
 		}

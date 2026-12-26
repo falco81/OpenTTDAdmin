@@ -9,7 +9,9 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Overview**: server state, start, stop, restart, pause, save
 * **Status**: performance of the game and of the server, with charts for up to 90 days
 * **Players**: everybody who has ever been on the server, with visits, addresses, names, chat and incidents, search,
-  notes, roles, kick, ban, move, rename and the companies they may join
+  notes, roles, kick, ban, move, rename and the companies they may join. Chat and events
+  searches everything that was said and done: by words, time, player and kind, with what happened around it. The server
+  can show a role in the game as a tag in front of the name, for example `[Admin] Falco`
 * **Companies**: money, loan, name, colours, vehicles, passwords, access, development over 90 days, delete
 * **World**: towns, industries, stations, signs, land
 * **Server rules**: words for players and rules that the server keeps by itself, such as what happens to abandoned companies

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0 (2026-12-26)
+
+* Roles are visible in the game: the server puts a tag in front of the name, for example `[Admin] Falco`. The tag of each role
+  is chosen in Players, Roles, or switched off. Players without the role cannot use it in their names
+* The history of a player is a full record of the visit: also what others wrote and did, every command including `!join`,
+  `!password` (without the password) and `!help`, commands from the console of the game, answers and messages of the server, pauses
+* Players, Chat and events replaces the search in the chat: all lines with a choice of time, player and kind, search in texts and names,
+  what happened around a line, and a download as a text
+* List of players: roles are aligned in one column on the right
+
 ## 1.15.2 (2026-12-26)
 
 * Automatic ban: the disconnections that count are chosen by switches in a tidy list

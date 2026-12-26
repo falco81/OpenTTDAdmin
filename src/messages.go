@@ -534,7 +534,21 @@ func compact(lines [][]msgPiece, text string) [][]msgPiece {
 	return [][]msgPiece{single("{text}", "", "")}
 }
 
-func (m *messages) deliver(ctx context.Context, o outgoing) (fallback string, err error) {
+// deliver sends a message and keeps it in the history.
+func (m *messages) deliver(ctx context.Context, o outgoing) (string, error) {
+	fallback, err := m.push(ctx, o)
+	if err == nil {
+		m.srv.history.told("notice", o.clients, o.company, strings.TrimSpace(strings.Map(func(r rune) rune {
+			if slices.Index(msgIcons, r) > 0 {
+				return -1
+			}
+			return r
+		}, o.text)))
+	}
+	return fallback, err
+}
+
+func (m *messages) push(ctx context.Context, o outgoing) (fallback string, err error) {
 	m.sending.Lock()
 	defer m.sending.Unlock()
 	g, s := m.srv.game, m.srv.game.snapshot()

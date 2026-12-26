@@ -196,7 +196,10 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 		return err
 	}
 	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
+	s.loadBadges()
+	s.game.bare = s.badges.bare
 	s.game.onChat = s.recordChat
+	s.game.onTell = func(id uint32, text string) { s.history.told("answer", []uint32{id}, 0, text) }
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
 	s.game.onClosed = s.forgetCompany
 	s.game.isOpen = s.open.shown
@@ -217,6 +220,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go hub.stateLoop(ctx, s.game.snapshot)
 	go s.background(ctx)
 	go s.watchOpen(ctx)
+	go s.watchBadges(ctx)
 	go s.watchStatus(ctx)
 	go s.watchUpdates(ctx)
 	go s.recoverGame()
