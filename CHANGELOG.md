@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0 (2026-12-26)
+
+* Live game: an admin panel over the game with every page of the interface and a first page of quick actions. Open it
+  with the button above the game or Alt+Q, change its width, side or let it cover the whole game
+* Full screen keeps the admin panel, questions and notices in reach
+
 ## 1.20.1 (2026-12-26)
 
 * Live game: only the cursor of the game is shown over the game, the arrow of the computer is hidden there

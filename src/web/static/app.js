@@ -20,6 +20,7 @@ const ICONS = {
   players: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.500a3.5 3.5 0 0 1 0 6.500M18.5 14.500c2 .8 3 2.7 3 5.5', companies: 'M4 20V9l6-4v15M10 20V9h10v11M3 20h18M14 13h2M14 16.500h2',
   world: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', eye: 'M2 12s3.500-6 10-6 10 6 10 6-3.500 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', eyeoff: 'M3 3l18 18M10 6.200A9.500 9.500 0 0 1 12 6c6.500 0 10 6 10 6a17 17 0 0 1-3 3.600M6.500 7.500C3.500 9.300 2 12 2 12s3.500 6 10 6c1.700 0 3.200-.4 4.500-1', more: 'M5 12h.01M12 12h.01M19 12h.01', pause: 'M8 5v14M16 5v14', play: 'M7 5l12 7-12 7z',
   chat: 'M4 5h16v11H10l-5 4v-4H4z', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', saves: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 5h18v14H3zM7 9.500l3 2.5-3 2.500M12.5 15H17',
+  quick: 'M13 3 5 14h6l-1 7 8-11h-6z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', unlock: 'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 6.800-1.200', restart: 'M19 12a7 7 0 1 1-2.200-5.100M19 4v4.500h-4.500', close: 'M6 6l12 12M18 6 6 18', swap: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4', widen: 'M9 6l-6 6 6 6M15 6l6 6-6 6', narrow: 'M4 6l6 6-6 6M20 6l-6 6 6 6', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', unfull: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
   mods: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', up: 'M12 19V6M6.500 11.500 12 6l5.500 5.500', down: 'M12 5v13M6.500 12.500 12 18l5.500-5.500',
   records: 'M6 3h9l4 4v14H6zM9 11h7M9 14.500h7M9 18h4', admins: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', updates: 'M12 4v11M7.500 10.500 12 15l4.500-4.500M4 19h16', menu: 'M4 7h16M4 12h16M4 17h16', theme: 'M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9'
 };
@@ -205,7 +206,7 @@ function closeSocket() { if (socket) { socket.onclose = null; socket.close(); so
 function openSocket() {
   closeSocket();
   const ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/events');
-  ws.onopen = () => { if (retry) loadChat().catch(() => {}); retry = 0; if (!S.online) { S.online = true; draw(); } };
+  ws.onopen = () => { if (retry) loadChat().then(() => { if (['chat', 'quick'].includes(S.view)) refreshView(); }).catch(() => {}); retry = 0; if (!S.online) { S.online = true; draw(); } };
   ws.onmessage = (m) => { const e = JSON.parse(m.data); (EVENTS[e.type] || (() => {}))(e.data); };
   ws.onclose = async () => {
     if (!S.me) return;
@@ -226,17 +227,17 @@ const EVENTS = {
     if (other) peopleChanged();
     const was = S.game.connected, editing = S.game.script, styled = S.game.styled;
     S.game = d.game; S.clients = d.clients; S.companies = d.companies;
-    refreshTop(); if (S.view === 'live') drawLiveBar();
+    refreshTop(); if (S.view === 'live' || S.over) drawLiveBar();
     if (was !== S.game.connected) { loadView().catch(() => {}); drawView(); return; }
     if (S.view === 'companies' && !S.pick && S.companies.length) loadView().catch(() => {});
-    if (['overview', 'players', 'companies'].includes(S.view) || editing !== S.game.script || styled !== S.game.styled) refreshView();
+    if (['overview', 'quick', 'players', 'companies'].includes(S.view) || editing !== S.game.script || styled !== S.game.styled) refreshView();
     if (editing !== S.game.script && S.game.script) loadView().catch(() => {});
   },
   chat(m) {
     if (m.kind === 'join') liveJoined(m.author);
     peopleChanged();
     S.chat.push(m);
-    if (S.view === 'chat') appendChat(m);
+    if (S.view === 'chat' || S.view === 'quick') appendChat(m);
     else if (['chat', 'team', 'private'].includes(m.kind)) { S.unread++; refreshTop(); }
   },
   console(l) {
@@ -266,11 +267,13 @@ function toggleTheme() {
   try { localStorage.setItem('theme', r.dataset.theme); } catch (e) { /* optional */ }
   if (S.view === 'companies') refreshView();
 }
-const togglePause = act(async () => { const on = !S.game.paused; await api('action', {action: on ? 'pause' : 'unpause'}); S.game.paused = on; refreshTop(); if (S.view === 'overview') drawView(); });
+const togglePause = act(async () => { const on = !S.game.paused; await api('action', {action: on ? 'pause' : 'unpause'}); S.game.paused = on; refreshTop(); if (['overview', 'quick'].includes(S.view)) refreshView(); });
 const pauseButton = (cls) => button([icon(S.game.paused ? 'play' : 'pause'), h('span', {}, t(S.game.paused ? 'unpause' : 'pause'))], togglePause, 'with-icon ' + (S.game.paused ? 'amber ' : '') + (cls || ''), {'data-focus': 'pause' + (cls || ''), 'aria-label': t(S.game.paused ? 'unpause' : 'pause')});
 function go(view) {
+  if (S.over && view === 'live') { closePanel(); return; }
   S.view = view;
-  if (view === 'chat') S.unread = 0;
+  if (view === 'chat' || view === 'quick') S.unread = 0;
+  if (S.over) { S.panelView = view; refreshTop(); drawView(); loadView().catch(report); return; }
   if (location.hash !== '#' + view) history.pushState(null, '', '#' + view);
   const f = document.querySelector('.frame'); if (f) f.classList.remove('open');
   refreshTop(); drawView();
@@ -284,16 +287,17 @@ function draw() {
     refreshTop(); drawView(); if (live) drawLiveBar();
     return;
   }
-  $('app').replaceChildren(h('div', {class: 'frame'}, h('header', {class: 'top', id: 'top'}), h('nav', {id: 'nav'}), h('main', {id: 'main'}, h('div', {id: 'live', hidden: true}), h('div', {id: 'view', style: {display: 'contents'}}))));
+  $('app').replaceChildren(h('div', {class: 'frame'}, h('header', {class: 'top', id: 'top'}), h('nav', {id: 'nav'}), h('main', {id: 'main'}, h('div', {id: 'live', hidden: true}), panelParts())));
   refreshTop(); drawView();
 }
+const navBadges = () => ({chat: S.unread, players: S.clients.length, updates: updatesFound(), mods: modUpdatesFound().length, backups: S.backups && S.backups.problem ? '!' : 0});
 let topKey = '';
 function refreshTop() {
   const top = $('top');
   if (!top) return;
   const g = S.game, state = !S.online || !g.connected ? ['off', 'offline'] : g.paused ? ['paused', 'paused'] : ['', 'running'];
-  const key = JSON.stringify([LANG, state, g.server, S.view, S.unread, S.clients.length, updatesFound(), !!(S.backups && S.backups.problem)]);
-  if (key === topKey && top.firstChild) { $('clock').textContent = gameDate(g.date); return; }
+  const key = JSON.stringify([LANG, state, g.server, S.view, S.unread, S.clients.length, updatesFound(), !!(S.backups && S.backups.problem), !!S.over]);
+  if (key === topKey && top.firstChild) { for (const id of ['clock', 'panel-clock']) if ($(id)) $(id).textContent = gameDate(g.date); return; }
   topKey = key;
   top.replaceChildren(...[
     h('button', {class: 'icon menu', type: 'button', 'aria-label': t('menu'), onclick: () => document.querySelector('.frame').classList.toggle('open')}, icon('menu')),
@@ -305,25 +309,29 @@ function refreshTop() {
     langSwitch(),
     h('button', {class: 'icon', type: 'button', title: t('theme'), 'aria-label': t('theme'), onclick: toggleTheme}, icon('theme')),
     h('button', {class: 'icon', type: 'button', title: `${t('logout')} (${S.me.name})`, 'aria-label': t('logout'), onclick: async () => { try { await api('logout', {}); } catch (e) { /* the session is dropped anyway */ } closeSocket(); location.reload(); }}, icon('out'))].filter(Boolean));
-  const badge = {chat: S.unread, players: S.clients.length, updates: updatesFound(), mods: modUpdatesFound().length, backups: S.backups && S.backups.problem ? '!' : 0};
-  $('nav').replaceChildren(...VIEWS.map((v) => h('button', {type: 'button', 'aria-current': S.view === v ? 'page' : null, onclick: () => go(v)}, icon(v), t(v), badge[v] ? h('span', {class: 'badge'}, badge[v]) : null)));
+  const badge = navBadges(), here = S.over ? 'live' : S.view;
+  $('nav').replaceChildren(...VIEWS.map((v) => h('button', {type: 'button', 'aria-current': here === v ? 'page' : null, onclick: () => { if (v !== 'live') S.over = false; go(v); }}, icon(v), t(v), badge[v] ? h('span', {class: 'badge'}, badge[v]) : null)));
+  drawPanel();
 }
 const PAGES = {};
 let pageCleanup = null;
 function drawView() {
   const v = $('view');
   if (!v) return;
-  const main = $('main'), scroll = main.dataset.view === S.view ? main.scrollTop : 0;
+  drawPanel();
+  const main = $('main'), at = scroller(), full = ['live', 'map'].includes(S.view), scroll = main.dataset.view === S.view ? at.scrollTop : 0;
   if (pageCleanup) { pageCleanup(); pageCleanup = null; }
-  main.className = ['live', 'map'].includes(S.view) ? 'full' : '';
+  main.className = S.over || full ? 'full' : '';
+  $('panel-body').className = S.over && full ? 'full' : '';
   main.dataset.view = S.view;
-  $('live').hidden = S.view !== 'live';
+  $('live').hidden = S.view !== 'live' && !S.over;
+  if (S.over) drawLive();
   if (S.view === 'live') { v.replaceChildren(); drawLive(); } else {
     let page;
     try { page = [PAGES[S.view]()].flat().filter(Boolean); } catch (e) { console.error(e); page = [header(t(S.view)), h('div', {class: 'note bad'}, t('page_failed') + ' ' + e.message)]; }
     v.replaceChildren(...page);
   }
-  main.scrollTop = scroll;
+  at.scrollTop = scroll;
 }
 /** Redraws live data unless the user is just typing or choosing something. */
 function refreshView() {
@@ -338,7 +346,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: loadPlayers, settings: loadSettings, chat: loadChat,
-    saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: async () => { await loadRules(); loadSettings().then(() => { if (S.view === 'rules' && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); }, mods: loadMods
+    quick: loadChat, saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: async () => { await loadRules(); loadSettings().then(() => { if (S.view === 'rules' && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); }, mods: loadMods
   }[v];
   if (!need) return;
   await need();
@@ -385,7 +393,7 @@ PAGES.overview = () => {
           up && +s.ActiveEnterTimestamp ? fact('uptime', duration(Date.now() / 1000 - s.ActiveEnterTimestamp)) : null, up && +s.MemoryCurrent ? fact('memory', bytes(+s.MemoryCurrent)) : null,
           g.connected ? [fact('version', g.version), fact('map_size', `${num(g.mapX)} × ${num(g.mapY)}`), fact('players_online', S.clients.length)] : null),
         g.missing ? null : h('div', {class: 'row'}, up ? [button(t('restart'), act(() => service('restart')), '', {disabled: S.busy, 'data-focus': 'restart'}), button(t('stop'), act(() => service('stop')), 'bad', {disabled: S.busy, 'data-focus': 'stop'})] : button(t('start'), act(() => service('start')), 'go', {disabled: S.busy || !S.service})),
-        g.connected ? h('div', {class: 'row'}, pauseButton(), button(t('save_now'), act(() => api('saves', {action: 'save', name: 'web-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}), 'game_saved'), '', {'data-focus': 'savenow'})) : null)),
+        g.connected ? h('div', {class: 'row'}, pauseButton(), button(t('save_now'), act(saveNow), '', {'data-focus': 'savenow'})) : null)),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('connection'))), h('dl', {class: 'pad secrets'}, [['server', 'server_password'], ['console', 'console_password'], ['admin', 'admin_password', true], ['invite', 'invite_code', true]].map(([n, l, fixed]) => [h('dt', {}, t(l)), h('dd', {class: 'row'}, gameSecret(n, l, fixed))]))),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('players'))), S.clients.length ? h('div', {class: 'pad stack', style: {gap: '8px'}}, S.clients.map((c) => h('div', {class: 'row', oncontextmenu: contextMenu(() => playerItems(c))}, h('b', {class: 'grow'}, c.name), companyTag(c.company), more(() => playerItems(c), 'pm' + c.id)))) : h('div', {class: 'empty'}, t('no_players')))))];
 };
@@ -446,7 +454,7 @@ const playerItems = (c) => [c.name, [t('write'), () => players.write(c)], S.comp
   companyById(c.company) ? [t('open_company', companyName(c.company)), () => pickCompany(c.company)] : false, c.key ? [t('copy_key'), () => copyText(c.key)] : false, c.web ? false : [t('copy_address'), () => copyText(c.ip)], null, [t('kick'), () => players.kick(c), 'bad'], c.web ? false : [t('ban'), () => players.ban(c), 'bad']];
 
 /* ---- chat ---- */
-async function loadChat() { const d = await api('chat'), last = d.length ? d[0].id : 0; S.chat = d.slice().reverse().concat(S.chat.filter((m) => m.id > last)); S.chatEnd = d.length < 100; if (S.view === 'chat') refreshView(); }
+async function loadChat() { const d = await api('chat'), last = d.length ? d[0].id : 0; S.chat = d.slice().reverse().concat(S.chat.filter((m) => m.id > last)); S.chatEnd = d.length < 100; }
 /** What happened to a player, in words. */
 const toldTo = (m) => `${t('pl_server')} → ${m.author || (m.company ? companyName(m.company) : t('everyone'))}`;
 function eventText(m) {
@@ -469,7 +477,7 @@ function chatLine(m) {
     h('span', {}, h('b', {}, told ? toldTo(m) : m.author || t('pl_server')), ' ', tag ? [h('span', {class: 'tag'}, t(tag) + (m.kind === 'admin_company' || m.kind === 'team' ? ': ' + companyName(m.company) : '')), ' '] : null, event ? eventText(m) : m.text));
 }
 function appendChat(m) { const b = $('chat-lines'); if (!b) return; const e = b.querySelector('.empty'); if (e) e.remove(); const end = b.scrollTop + b.clientHeight > b.scrollHeight - 40; b.append(chatLine(m)); if (end) b.scrollTop = b.scrollHeight; }
-PAGES.chat = () => {
+const chatBox = () => {
   const [kind, id] = S.chatTo.split(':');
   if (kind === 'client' && !S.clients.some((c) => c.id === +id)) S.chatTo = 'all';
   const to = h('select', {'aria-label': t('to'), onchange: (e) => { S.chatTo = e.target.value; }}, h('option', {value: 'all'}, t('everyone')), S.clients.map((c) => h('option', {value: 'client:' + c.id}, c.name)), S.companies.filter((c) => S.clients.some((x) => x.company === c.id)).map((c) => h('option', {value: 'company:' + c.id}, `${t('company')}: ${c.name}`)));
@@ -477,29 +485,31 @@ PAGES.chat = () => {
   const input = draft('chat', {placeholder: t('message'), 'aria-label': t('message'), maxlength: '300', autocomplete: 'off'});
   const box = h('div', {class: 'lines', id: 'chat-lines', tabindex: '0'}, S.chatEnd || !S.chat.length ? null : h('div', {}, button(t('older'), act(async () => { const old = await api('chat?before=' + S.chat[0].id); S.chatEnd = old.length < 100; S.chat = old.reverse().concat(S.chat); drawView(); $('chat-lines').scrollTop = 0; }), 'small')), S.chat.length ? S.chat.map(chatLine) : h('div', {class: 'empty'}, t('no_chat')));
   setTimeout(() => { box.scrollTop = box.scrollHeight; });
-  return [header(t('chat')), offlineNote(), h('section', {class: 'sheet chat'}, box, h('form', {class: 'send', onsubmit: async (e) => {
+  return h('section', {class: 'sheet chat'}, box, h('form', {class: 'send', onsubmit: async (e) => {
     e.preventDefault(); const text = input.value.trim(); if (!text) return;
     const [target, n] = to.value.split(':');
     try { await api('chat', {target, id: +n || 0, text}); input.value = S.drafts.chat = ''; } catch (x) { report(x); }
     input.focus();
-  }}, to, input, h('button', {class: 'btn go'}, t('send'))))];
+  }}, to, input, h('button', {class: 'btn go'}, t('send'))));
 };
+PAGES.chat = () => [header(t('chat')), offlineNote(), chatBox()];
 
 /* ---- live game ---- */
 const myClient = () => S.clients.find((c) => c.web && (c.name === S.me.name || c.name.startsWith(S.me.name + '#')));
-const playBox = () => h('label', {class: 'row nowrap'}, t('play_for'), h('select', {id: 'play-as', onchange: (e) => act(() => takeCompany(+e.target.value))()}, h('option', {value: '255'}, t('spectator')), S.companies.map((c) => h('option', {value: String(c.id)}, `${c.id}. ${c.name}`))));
+const playBox = (id = 'play-as') => h(id === 'play-as' ? 'label' : 'div', {class: 'row nowrap'}, id === 'play-as' ? t('play_for') : null, h('select', {id, 'aria-label': t('play_for'), onchange: (e) => act(() => takeCompany(+e.target.value))()}, h('option', {value: '255'}, t('spectator')), S.companies.map((c) => h('option', {value: String(c.id), selected: (myClient() || {}).company === c.id}, `${c.id}. ${c.name}`))));
 function drawLiveBar() {
   const bar = $('live-bar'); if (!bar || bar.contains(document.activeElement)) return;
   const me = myClient();
-  bar.replaceChildren(h('h2', {}, t('live')), h('span', {class: 'soft grow'}, t('live_hint')), me ? playBox() : '', button(t('live_message'), act(liveMessage), 'small'), button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), () => $('stage').requestFullscreen().catch(() => {}), 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
+  bar.replaceChildren(h('h2', {}, t('live')), h('span', {class: 'soft grow'}, t('live_hint')), button([icon('admins'), h('span', {}, t('pn_title'))], togglePanel, 'small with-icon ' + (S.over ? '' : 'go'), {title: 'Alt+Q', 'aria-pressed': String(!!S.over)}), me ? playBox() : '', button(t('live_message'), act(liveMessage), 'small'), button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), toggleFull, 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
   if (me) $('play-as').value = String(me.company);
+  if (S.over) sizePanel();
 }
 function drawLive() {
   const box = $('live');
   if (S.live === 'on') {
     if (!$('stage') || !$('stage').querySelector('iframe')) {
       const frame = h('iframe', {src: `game/?name=${encodeURIComponent(S.me.name)}&lang=${LANG}`, title: t('live'), allow: 'fullscreen; autoplay'});
-      frame.addEventListener('load', () => frame.contentWindow.focus());
+      frame.addEventListener('load', () => { watchKeys(frame.contentWindow); if (!S.over) frame.contentWindow.focus(); });
       box.replaceChildren(h('div', {class: 'bar', id: 'live-bar'}), h('div', {class: 'stage', id: 'stage'}, frame));
     }
     drawLiveBar();
@@ -514,7 +524,7 @@ async function takeCompany(id) {
 }
 /** Opens the live game and takes the company over as if this administrator played it. */
 async function playAs(id) {
-  if (S.view !== 'live') go('live');
+  if (S.view !== 'live' && !S.over) go('live');
   if (S.live === 'on' && S.joined && myClient()) { await takeCompany(id); return; }
   S.playAs = id; toast(t('play_wait'));
   if (S.live !== 'on') { S.live = 'on'; S.joined = false; drawLive(); }
@@ -528,7 +538,8 @@ function liveJoined(name) {
 function liveGoto(x, y) { const f = document.querySelector('#stage iframe'); try { f.contentWindow.openttd_goto(x, y); } catch (e) { /* the game is still loading */ } }
 /** Shows a tile in the live game. */
 function liveShow(x, y) {
-  if (S.view !== 'live') go('live');
+  if (S.over && $('panel').offsetWidth > $('main').clientWidth - 200) closePanel(); // nothing of the game would be seen
+  if (S.view !== 'live' && !S.over) go('live');
   if (S.live === 'on' && S.joined) { liveGoto(x, y); return; }
   S.goLive = [x, y];
   if (S.live !== 'on') { S.live = 'on'; S.joined = false; drawLive(); }

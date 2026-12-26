@@ -5,6 +5,8 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 ## Features
 
 * **Live game**: the OpenTTD client itself in the browser, as a spectator or playing for any company
+* **Admin panel** over the live game: every page of the interface beside the running game, with a first page of quick
+  actions for players and companies. The button above the game or Alt+Q opens it, in full screen too
 * **Map**: the whole map in the real graphics of the game, with operations on the right mouse button
 * **Overview**: server state, start, stop, restart, pause, save
 * **Status**: performance of the game and of the server, with charts for up to 90 days

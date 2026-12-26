@@ -36,7 +36,7 @@ const niceSize = (v) => { const u = 1024 ** Math.max(0, Math.floor(Math.log(v) /
 
 /** The width of one chart on the page, so that its texts keep their size. */
 function chartWidth(most = 9) {
-  const m = $('main'), css = getComputedStyle(m), room = m.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 2, columns = Math.max(1, Math.min(most, Math.floor((room + 20) / 440)));
+  const m = scroller(), css = getComputedStyle(m), room = m.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 2, columns = Math.max(1, Math.min(most, Math.floor((room + 20) / 440)));
   return Math.max(260, Math.round((room - 20 * (columns - 1)) / columns - 32));
 }
 

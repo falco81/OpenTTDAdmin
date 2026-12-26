@@ -390,7 +390,7 @@ async function editRule(old) {
 function openTemplate(x, copy, name) {
   S.tpl = {id: copy ? '' : x.id, builtin: copy ? '' : x.builtin || '', name: name ? name : copy ? t('copy_of', templateName(x)) : x.name || '', cells: toCells(x.lines), undo: [], redo: [], via: 'news', first: ''};
   S.tpl.first = JSON.stringify([S.tpl.name, toLines(S.tpl.cells)]); if (copy) S.tpl.first = '';
-  drawView(); $('main').scrollTop = 0;
+  drawView(); scroller().scrollTop = 0;
 }
 function templatesPage() {
   const missing = S.messages.templates.filter((x) => x.builtin).length < 9;

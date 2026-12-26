@@ -53,7 +53,7 @@ async function pickPerson(key) {
   if (!personOf(key)) Object.assign(S, {peopleFind: '', peopleWho: 'all'});
   if (S.view !== 'players') { go('players'); return; }
   drawView();
-  if (window.innerWidth <= 1050) $('main').scrollTop = 0;
+  if (window.innerWidth <= 1050 || S.over) scroller().scrollTop = 0;
   await loadPerson(); if (S.view === 'players') refreshView();
 }
 let peopleTimer = 0;

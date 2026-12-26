@@ -8,7 +8,7 @@ async function start() {
   draw(); openSocket();
   loadView().catch(report);
 }
-window.addEventListener('popstate', () => { const v = location.hash.slice(1); if (S.me && VIEWS.includes(v) && v !== S.view) go(v); });
+window.addEventListener('popstate', () => { const v = location.hash.slice(1); if (S.me && VIEWS.includes(v) && (S.over || v !== S.view)) { S.over = false; go(v); } });
 setInterval(() => { if (S.me && S.view === 'overview' && !document.hidden && !S.busy) api('service').then((s) => { S.service = s; refreshView(); }).catch(() => {}); }, 15000);
 (async () => {
   try { LANG = localStorage.getItem('lang') || (navigator.language.startsWith('cs') ? 'cs' : 'en'); } catch (e) { /* optional */ }
