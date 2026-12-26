@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.13.0 (2026-12-26)
+
+* New page **Server rules**: ten ready sentences about good manners, own rules, and rules that the server keeps by itself.
+  Everything is off at first, can be adjusted and has its own wording for players
+* Abandoned companies: open them after some days without the owner, give them to the first player without a company, make
+  room on a full server, delete them later, delete companies without vehicles, spare big or protected companies. The game
+  is saved before every deletion
+* Players: companies per player, starting bonus, a name of their own, time limit for spectators. Chat: rude words and flooding
+* Messages know the value `{rules}`, the text made of all rules that are on. First visit, joining and the answer to a word
+  in the chat take it over with one switch and can still be edited
+* New automatic messages: company waits for a player, company has a new owner, abandoned company deleted
+* Long texts in newspapers and windows are shown in small letters without the picture, so that they fit on the screen.
+  What is still too long goes to the chat instead of failing
+
 ## 1.12.0 (2026-12-26)
 
 * OpenTTDAdmin can be installed on a clean server without OpenTTD. The installer prepares the user, the directory, the

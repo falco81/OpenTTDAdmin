@@ -40,6 +40,7 @@ type server struct {
 	status      status
 	backups     backups
 	messages    messages
+	rules       rules
 	mods        mods
 	pictures    pictures
 	quit        func() // ends the service, systemd starts it again
@@ -145,6 +146,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/mods/client/file", s.auth(s.getClientMod))
 	m.HandleFunc("GET /api/messages", s.auth(s.getMessages))
 	m.HandleFunc("POST /api/messages", s.auth(s.postMessages))
+	m.HandleFunc("GET /api/rules", s.auth(s.getRules))
+	m.HandleFunc("POST /api/rules", s.auth(s.postRules))
 	m.HandleFunc("GET /api/backups", s.auth(s.getBackups))
 	m.HandleFunc("POST /api/backups", s.auth(s.postBackups))
 	m.HandleFunc("POST /api/backups/upload", s.auth(s.uploadBackup))
@@ -240,6 +243,7 @@ func (s *server) recordChat(m ChatMessage) {
 	}
 	s.hub.broadcast("chat", m)
 	s.messages.chat(m)
+	s.rules.chat(m)
 }
 
 func (s *server) getChat(w http.ResponseWriter, r *http.Request, _ *Admin) {

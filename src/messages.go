@@ -101,6 +101,9 @@ var (
 		{Key: "company_debt", Group: "companies", To: toCompany, Vars: []string{"company"}, Number: []int64{1, 1, 3}},
 		{Key: "company_bankrupt", Group: "companies", To: toAll, Vars: []string{"company"}},
 		{Key: "company_closed", Group: "companies", To: toAll, Vars: []string{"company"}},
+		{Key: "company_opened", Group: "companies", To: toAll, Vars: []string{"company", "value"}},
+		{Key: "company_claimed", Group: "companies", To: []string{"all", "company"}, Vars: []string{"company", "player"}},
+		{Key: "company_expired", Group: "companies", To: toAll, Vars: []string{"company", "value"}},
 		{Key: "new_year", Group: "world", To: toAll, Vars: []string{"first", "second", "third"}, Number: []int64{1, 1, 1000}, Delay: 3},
 		{Key: "year_reached", Group: "world", To: toAll, Number: []int64{2000, 1, 5000000}},
 		{Key: "town_population", Group: "world", To: toAll, Vars: []string{"town", "value"}, Number: []int64{10000, 100, 10000000}},
@@ -112,7 +115,7 @@ var (
 		{Key: "paused", Group: "server", To: toAll},
 		{Key: "unpaused", Group: "server", To: toAll},
 	}
-	generalVars = []string{"server", "date", "year", "time", "players", "companies"}
+	generalVars = []string{"server", "date", "year", "time", "players", "companies", "rules"}
 )
 
 func msgEventOf(key string) *msgEvent {
@@ -433,7 +436,13 @@ func (m *messages) load() error {
 		if err := m.seed(true); err != nil {
 			return err
 		}
-		if err := m.srv.db.setOption("messages_seeded", "1"); err != nil {
+	} else if done == "1" { // events added in 1.13.0
+		if err := m.seedNew("company_opened", "company_claimed", "company_expired"); err != nil {
+			return err
+		}
+	}
+	if done != "2" {
+		if err := m.srv.db.setOption("messages_seeded", "2"); err != nil {
 			return err
 		}
 	}
@@ -498,7 +507,7 @@ func (m *messages) vars(s Snapshot, more map[string]string) map[string]string {
 	}
 	year, _, _ := strings.Cut(s.Game.Date, "-")
 	v := map[string]string{"server": s.Game.Server, "date": date, "year": strings.TrimLeft(year, "0"), "time": time.Now().Format("15:04"),
-		"players": strconv.Itoa(len(people(s))), "companies": strconv.Itoa(len(s.Companies))}
+		"players": strconv.Itoa(len(people(s))), "companies": strconv.Itoa(len(s.Companies)), "rules": m.srv.rules.text()}
 	for k, x := range more {
 		v[k] = x
 	}
@@ -513,6 +522,18 @@ type outgoing struct {
 }
 
 // deliver sends a message and says why it had to go to the chat instead, if it did.
+// compact leaves only the text in small letters when it would not fit on the screen with its look.
+func compact(lines [][]msgPiece, text string) [][]msgPiece {
+	n := len(lines)
+	for _, l := range strings.Split(text, "\n") {
+		n += 1 + utf8.RuneCountInString(l)/46
+	}
+	if n <= 24 {
+		return lines
+	}
+	return [][]msgPiece{single("{text}", "", "")}
+}
+
 func (m *messages) deliver(ctx context.Context, o outgoing) (fallback string, err error) {
 	m.sending.Lock()
 	defer m.sending.Unlock()
@@ -528,6 +549,18 @@ func (m *messages) deliver(ctx context.Context, o outgoing) (fallback string, er
 			fallback = "msg_old_script"
 		case s.Game.Paused:
 			fallback = "msg_paused"
+		}
+	}
+	var pieces [][2]any
+	if o.via != "chat" && fallback == "" {
+		vars := map[string]string{"text": o.text}
+		for k, v := range o.vars {
+			vars[k] = v
+		}
+		if pieces, err = messagePieces(compact(m.template(o.template), o.text), vars); err == codeError("msg_long") || err == codeError("msg_pieces") {
+			fallback, err = "msg_long", nil // long rules of the server, for example
+		} else if err != nil {
+			return "", err
 		}
 	}
 	if o.via == "chat" || fallback != "" {
@@ -554,14 +587,6 @@ func (m *messages) deliver(ctx context.Context, o outgoing) (fallback string, er
 			}
 		}
 		return fallback, err
-	}
-	vars := map[string]string{"text": o.text}
-	for k, v := range o.vars {
-		vars[k] = v
-	}
-	pieces, err := messagePieces(m.template(o.template), vars)
-	if err != nil {
-		return "", err
 	}
 	req := map[string]any{"pieces": pieces}
 	if o.via == "window" {

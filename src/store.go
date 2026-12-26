@@ -181,6 +181,18 @@ var migrations = [][]string{
 			time DATETIME NOT NULL,
 			data TEXT NOT NULL)`,
 	},
+	{
+		`CREATE TABLE company_life (
+			company TINYINT UNSIGNED NOT NULL,
+			era VARCHAR(32) NOT NULL,
+			idle BIGINT NOT NULL,
+			protected BOOLEAN NOT NULL,
+			PRIMARY KEY (company, era))`,
+		`CREATE TABLE rule_bonus (
+			seed BIGINT NOT NULL,
+			pubkey CHAR(64) NOT NULL,
+			PRIMARY KEY (seed, pubkey))`,
+	},
 }
 
 // dataSource describes the connection. With parse, times are read as times and not as texts.
@@ -292,7 +304,14 @@ func (s *store) addAudit(admin, action, detail string) error {
 }
 
 func (s *store) audit(limit int) ([]AuditEntry, error) {
-	rows, err := s.db.Query(`SELECT id,time,admin,action,detail FROM audit ORDER BY id DESC LIMIT ?`, limit)
+	return auditRows(s.db.Query(`SELECT id,time,admin,action,detail FROM audit ORDER BY id DESC LIMIT ?`, limit))
+}
+
+func (s *store) auditOf(admin string, limit int) ([]AuditEntry, error) {
+	return auditRows(s.db.Query(`SELECT id,time,admin,action,detail FROM audit WHERE admin=? ORDER BY id DESC LIMIT ?`, admin, limit))
+}
+
+func auditRows(rows *sql.Rows, err error) ([]AuditEntry, error) {
 	if err != nil {
 		return nil, err
 	}

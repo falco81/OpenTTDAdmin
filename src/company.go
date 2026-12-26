@@ -259,6 +259,7 @@ func (s *server) setCompanyPassword(id int, password, author string) error {
 func (s *server) forgetCompany(id int, era string) {
 	s.db.db.Exec(`DELETE FROM company_passwords WHERE company=? AND era=?`, id, era)
 	s.forgetOpen(id, era)
+	s.rules.forget(openCompany{id, era})
 }
 
 func (s *server) postCompanyPassword(w http.ResponseWriter, r *http.Request, a *Admin) {

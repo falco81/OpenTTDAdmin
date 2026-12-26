@@ -1,0 +1,96 @@
+'use strict';
+/* Rules of the server: words for players and rules that the server keeps by itself. */
+
+async function loadRules() { S.rules = await api('rules'); }
+async function rulesDo(body) {
+  try { await api('rules', body); } finally { await loadRules(); drawView(); }
+}
+const withValue = (fn) => (v) => act(() => fn(v))();
+const RULE_GROUPS = ['away', 'players', 'chat', 'words'];
+const ruleLang = () => (S.rules.lang === 'both' ? (LANG === 'cs' ? 'cs' : 'en') : S.rules.lang);
+const ruleBody = (r, more) => ({action: 'rule', key: r.key, rule: {on: r.on, number: r.number || 0, words: r.words || '', text: r.text || '', ...more}});
+
+/** Companies that a rule would delete right away. */
+function overLimit(key, number) {
+  const unit = {away_delete: 86400, empty_delete: 3600}[key], rule = (k) => S.rules.rules.find((x) => x.key === k), rich = rule('protect_rich');
+  if (!unit) return [];
+  return S.rules.companies.filter((c) => { const f = companyById(c.id); return f && !c.busy && !c.protected && !(key === 'away_delete' && rule('away_open').on && !f.open) && c.idle >= number * unit && !(rich.on && f.value >= rich.number) && (key !== 'empty_delete' || !total(f.vehicles)); }).map((c) => companyById(c.id).name);
+}
+async function agreeToDelete(r, number) {
+  const over = overLimit(r.key, number);
+  return ask({title: t('gr_on_title', t('grn_' + r.key)), help: t(r.key === 'one_company' ? 'gr_on_one' : 'gr_on_help'), ok: t('gr_on_ok'), bad: true,
+    fields: r.key === 'one_company' ? null : h('div', {class: 'note' + (over.length ? ' bad' : '')}, over.length ? t('gr_on_now', over.join(', ')) : t('gr_on_nobody'))});
+}
+async function switchRule(r, on) {
+  if (on && r.key === 'bad_words' && !r.words) { await changeRule({...r, on: true}); drawView(); return; }
+  if (on && r.danger && !await agreeToDelete(r, r.number)) { drawView(); return; }
+  await rulesDo(ruleBody(r, {on}));
+}
+async function changeRule(r) {
+  const v = {number: r.number, words: r.words || '', text: r.text || ''}, box = h('div', {class: 'stack', style: {gap: '18px'}});
+  let wrong = '';
+  const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
+  for (;;) {
+    box.replaceChildren(...[wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null,
+      TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
+      r.unit ? field(t('gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
+      r.takes_words ? field(t('gr_words'), h('textarea', {rows: '3', maxlength: '1000', oninput: (e) => { v.words = e.target.value; }}, v.words), t('gr_words_help')) : null,
+      field(t('gr_text'), h('textarea', {rows: '3', maxlength: '200', placeholder: r.standard[ruleLang()], oninput: (e) => { v.text = e.target.value; }}, v.text), t('gr_text_help'))].filter(Boolean));
+    if (!await ask({title: t('grn_' + r.key), ok: t('save'), wide: true, fields: box})) return;
+    if (r.on && r.danger && overLimit(r.key, v.number).length && !await agreeToDelete(r, v.number)) return;
+    try { await rulesDo(ruleBody(r, v)); toast(t('saved')); return; } catch (e) { wrong = e.message; } // the dialog opens again with everything in it
+  }
+}
+const saveOwn = (own) => rulesDo({action: 'own', own});
+async function changeOwn(i) {
+  const own = S.rules.own, old = own[i];
+  let text = old ? old.text : '', wrong = '';
+  for (;;) {
+    const d = await ask({title: t(old ? 'gr_own_title' : 'gr_own_add'), ok: t('save'), wide: true, first: 'textarea', fields: h('div', {class: 'stack'}, wrong ? h('div', {class: 'note bad', role: 'alert'}, wrong) : null, h('textarea', {rows: '3', maxlength: '200', required: true, 'aria-label': t('gr_own_title'), oninput: (e) => { text = e.target.value; }}, text))});
+    if (!d) return;
+    try { await saveOwn(old ? own.map((x, n) => (n === i ? {...x, text} : x)) : [...own, {on: true, text}]); return; } catch (e) { wrong = e.message; }
+  }
+}
+function moveOwn(i, by) { const own = [...S.rules.own], [x] = own.splice(i, 1); own.splice(i + by, 0, x); return saveOwn(own); }
+
+function ruleNote(r) {
+  if (!r.on) return null;
+  if (!r.useful) return t(r.key === 'away_claim' ? 'gr_needs_open' : 'gr_needs_delete');
+  return r.script && S.game.connected && !S.game.script ? t('gr_needs_script') : null;
+}
+function ruleRow(r) {
+  const note = ruleNote(r), name = t('grn_' + r.key);
+  return h('div', {class: 'rule flat' + (r.on ? ' on' : '')}, toggle(r.on, name, withValue((v) => switchRule(r, v)), 'gr-' + r.key),
+    h('div', {class: 'grow rule-main'}, h('div', {class: 'row', style: {gap: '8px'}}, h('b', {}, name), r.danger ? h('span', {class: 'tag temporary'}, t('gr_deletes')) : null), h('div', {class: 'rule-text'}, r.sentence[ruleLang()]), note ? h('div', {class: 'bad-text hint'}, note) : null),
+    button(t('edit'), act(() => changeRule(r)), 'small', {'data-focus': 'gre-' + r.key}));
+}
+function ownRow(o, i, all) {
+  return h('div', {class: 'rule flat' + (o.on ? ' on' : '')}, toggle(o.on, o.text, withValue((v) => saveOwn(all.map((x, n) => (n === i ? {...x, on: v} : x)))), 'gro-' + i), h('div', {class: 'grow rule-main'}, h('div', {class: 'rule-text'}, o.text)),
+    button(t('edit'), act(() => changeOwn(i)), 'small', {'data-focus': 'groe-' + i}),
+    more(() => [o.text.slice(0, 40), i > 0 ? [t('mod_up'), () => moveOwn(i, -1)] : false, i < all.length - 1 ? [t('mod_down'), () => moveOwn(i, 1)] : false, [t('remove'), () => saveOwn(all.filter((_, n) => n !== i)), 'bad']], 'grom-' + i));
+}
+function rulesCompanies() {
+  const list = S.rules.companies.filter((c) => companyById(c.id)).sort((a, b) => b.idle - a.idle);
+  return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('gr_companies'))), list.length ? [h('p', {class: 'pad soft hint'}, t('gr_protect_help')), h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, ['company', 'gr_owner', 'gr_alone', 'gr_next', 'gr_protect'].map((k) => h('th', {}, t(k))))), h('tbody', {}, list.map((c) => {
+    const f = companyById(c.id);
+    return h('tr', {}, h('td', {}, h('div', {class: 'co'}, livery(f), h('span', {}, f.name), companyTags(f))), h('td', {}, c.owners.join(', ') || '–'), h('td', {class: 'nowrap'}, c.busy ? t('gr_busy') : duration(c.idle)),
+      h('td', {}, c.rule ? t('gr_n_' + c.rule, c.in > 0 ? duration(c.in) : t('gr_now')) : t('gr_nothing')), h('td', {}, toggle(c.protected, `${t('gr_protect')}: ${f.name}`, withValue((v) => rulesDo({action: 'protect', company: c.id, on: v})), 'grp-' + c.id)));
+  }))))] : h('div', {class: 'empty'}, t('no_companies')));
+}
+PAGES.rules = () => {
+  const head = [header(t('rules')), offlineNote()], R = S.rules;
+  if (!R) return [...head, h('div', {class: 'empty'}, t('loading'))];
+  const group = (g) => h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('grg_' + g)), h('span', {class: 'soft'}, t('rules_on', R.rules.filter((r) => r.group === g && r.on).length, R.rules.filter((r) => r.group === g).length))),
+    h('p', {class: 'pad soft hint'}, t('grh_' + g)), R.rules.filter((r) => r.group === g).map(ruleRow));
+  return [...head, h('p', {class: 'soft', style: {margin: '0 0 18px', maxWidth: '80ch'}}, t('gr_intro')), h('div', {class: 'split'},
+    h('div', {class: 'stack'}, RULE_GROUPS.map((g) => [group(g), g === 'away' ? rulesCompanies() : null]),
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_own')), button(t('gr_own_add'), act(() => changeOwn(-1)), 'small go', {'data-focus': 'grown'})), h('p', {class: 'pad soft hint'}, t(R.own.length ? 'gr_own_help' : 'gr_own_none')), R.own.map(ownRow))),
+    h('div', {class: 'stack'},
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('gr_preview')), R.text ? button(t('gr_copy'), act(() => copyText(R.text)), 'small', {'data-focus': 'grcopy'}) : null), h('div', {class: 'pad stack', style: {gap: '14px'}},
+        h('div', {class: 'field'}, h('b', {}, t('gr_lang')), h('div', {}, segment(R.lang, [['cs', 'Čeština'], ['en', 'English'], ['both', t('gr_lang_both')]], withValue((v) => rulesDo({action: 'lang', lang: v}))))),
+        h('div', {class: 'rules-text' + (R.text ? '' : ' soft')}, R.text || t('gr_none')), R.text.length > 900 ? h('p', {class: 'soft hint'}, t('gr_long')) : null)),
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('gr_uses'))), h('p', {class: 'pad soft hint'}, t('gr_uses_help')),
+        R.uses.map((u) => h('div', {class: 'rule flat' + (u.on ? ' on' : '')}, toggle(u.on, t('ev_' + u.event), withValue((v) => rulesDo({action: 'use', event: u.event, on: v})), 'gru-' + u.event), h('div', {class: 'grow rule-main'}, h('b', {}, t('ev_' + u.event))),
+          button(t('edit'), act(async () => { S.msgTab = 'auto'; go('messages'); }), 'small', {'data-focus': 'grue-' + u.event})))),
+      h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('gr_log'))), R.log.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, R.log.map((a) => h('tr', {}, h('td', {class: 'nowrap'}, when(a.time)), h('td', {}, t('a_' + a.action)), h('td', {class: 'msg-cell'}, a.detail)))))) : h('div', {class: 'empty'}, t('gr_log_none')))))];
+};

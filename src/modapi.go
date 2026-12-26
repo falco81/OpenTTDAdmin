@@ -123,10 +123,14 @@ func (m *mods) askOfficial(files []*modFile) {
 }
 
 // changing refuses a request that would load another game in the middle of a change.
-func (m *mods) changing(w http.ResponseWriter) bool {
+func (m *mods) working() bool {
 	m.mu.Lock()
-	on := m.busy && m.job != nil && m.job.State != "done" && m.job.State != "failed"
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	return m.busy && m.job != nil && m.job.State != "done" && m.job.State != "failed"
+}
+
+func (m *mods) changing(w http.ResponseWriter) bool {
+	on := m.working()
 	if on {
 		fail(w, http.StatusConflict, "mods_busy")
 	}

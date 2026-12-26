@@ -185,6 +185,10 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	if err := s.messages.load(); err != nil {
 		return err
 	}
+	s.rules = rules{srv: s, warned: map[string]int{}, spoke: map[uint32][]time.Time{}}
+	if err := s.rules.load(); err != nil {
+		return err
+	}
 	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
 	s.game.onChat = s.recordChat
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
@@ -209,6 +213,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.recoverGame()
 	go s.backups.watch(ctx)
 	go s.messages.watch(ctx)
+	go s.rules.watch(ctx)
 	go s.mods.recover(ctx)
 
 	ln, err := net.Listen("tcp", cfg.Listen)

@@ -11,6 +11,7 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Players**: kick, ban, move, rename, choose the companies they may join
 * **Companies**: money, loan, name, colours, vehicles, passwords, access, development over 90 days, delete
 * **World**: towns, industries, stations, signs, land
+* **Server rules**: words for players and rules that the server keeps by itself, such as what happens to abandoned companies
 * **Messages**: newspapers, windows and chat, templates with colours and pictures in a visual editor, and automatic messages
 * **Chat** with players in both directions, with history
 * **Game settings**: more than 300 settings with descriptions, for the running game and for new maps
@@ -226,6 +227,25 @@ which take turns), a template, a way and conditions: number of players, delay, h
 Newspapers and windows need editing to be on. A game loaded before version 1.8.0 has to be saved and loaded once, the
 page offers it. Until then, and in a paused game, messages go to the chat. The message about a pause is sent
 just before the button Pause game stops the game, so it can have a style too.
+
+## Server rules
+
+The page **Server rules** puts together ready sentences, own rules and rules that the server keeps by itself. All that
+are switched on make up one text in English, Czech or both, which every message can contain as `{rules}`. One switch puts
+it into the message for the first visit, for every connection or for the answer to `!rules` in the chat.
+
+| Group | What the server can do by itself |
+|---|---|
+| Abandoned companies | open them when the owner is away, give them to the first player without a company, make room on a full server, delete them, delete companies without vehicles, spare big companies |
+| Players | limit companies per player, give a starting bonus (needs editing), insist on a name other than Player, disconnect long-time spectators |
+| Chat | warn about rude words and flooding, then disconnect |
+
+* Everything is off at first. Days are real days and only count while the game server and OpenTTDAdmin run.
+* The owner is everyone with permanent access to a company. Connecting to the server is enough to be back.
+* A company that is taken over is locked at once. The new owner gets permanent access, all older access and the password
+  are removed. Players who already have a company cannot take one.
+* Protected companies and computer players are left alone, and so is a company with somebody inside.
+* The game is saved as `before-rules-DAY` before a rule deletes an abandoned company. If the save fails, nothing is deleted.
 
 ## Mods
 

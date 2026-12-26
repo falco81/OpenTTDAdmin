@@ -23,7 +23,7 @@ function sampleVars(more) {
   const top = [...S.companies].sort((a, b) => b.value - a.value), rank = (i) => (top[i] ? `${top[i].name} (£${top[i].value.toLocaleString('en-GB')})` : '–');
   const now = new Date(), d = /^(\d+)-(\d+)-(\d+)$/.exec(S.game.date || '1950-01-01');
   return {server: S.game.server || 'OpenTTD', date: `${+d[3]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d[2] - 1]} ${+d[1]}`, year: String(+d[1]), time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-    players: String(S.clients.filter((c) => !c.web).length), companies: String(S.companies.length), player: (S.clients.find((c) => !c.web) || {name: 'Alice'}).name, company: top[0] ? top[0].name : 'Alice Transport', previous: top[1] ? top[1].name : 'Bob Transport', town: 'Springfield', value: '1,000', first: rank(0), second: rank(1), third: rank(2), ...more};
+    players: String(S.clients.filter((c) => !c.web).length), companies: String(S.companies.length), player: (S.clients.find((c) => !c.web) || {name: 'Alice'}).name, company: top[0] ? top[0].name : 'Alice Transport', previous: top[1] ? top[1].name : 'Bob Transport', town: 'Springfield', value: '1,000', first: rank(0), second: rank(1), third: rank(2), rules: (S.messages && S.messages.rulesText) || t('gr_none'), ...more};
 }
 const pieceSpan = (p, more) => h('span', {class: `mf-${p.f || 'n'}${(p.c || 'black') === 'black' ? '' : ' lit'}`, style: {color: MSG_COLOURS[p.c || 'black']}, ...more}, p.t);
 /** A message as players see it. */

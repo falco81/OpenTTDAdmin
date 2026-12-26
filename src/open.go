@@ -107,11 +107,15 @@ func (s *server) syncOpenLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	byRule, err := s.rules.openedByRule()
+	if err != nil {
+		return err
+	}
 	var have map[int][]string
 	for _, c := range list {
 		for _, p := range snap.Clients {
 			id := fmt.Sprint(c.Era, " ", c.ID, " ", p.Key)
-			if p.Key == "" || s.open.done[id] {
+			if p.Key == "" || s.open.done[id] || s.rules.reserved(c.ID, p.Key, byRule) {
 				continue
 			}
 			if have == nil {
@@ -301,6 +305,7 @@ func (s *server) postCompanyOpen(w http.ResponseWriter, r *http.Request, a *Admi
 		oops(w, err)
 		return
 	}
+	s.rules.touch(in.Company)
 	s.log(a, action, "company %d", in.Company)
 	time.Sleep(300 * time.Millisecond) // the lists change with the next game commands
 	reply(w, map[string]bool{"ok": true})

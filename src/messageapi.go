@@ -148,6 +148,9 @@ func builtinRules(ids map[string]string) []*msgRule {
 		r("company_debt", "window", "company", "warning", nil),
 		r("company_bankrupt", "news", "all", "front", nil),
 		r("company_closed", "chat", "all", "plain", nil),
+		r("company_opened", "news", "all", "city", nil),
+		r("company_claimed", "news", "all", "city", nil),
+		r("company_expired", "chat", "all", "plain", nil),
 		r("new_year", "news", "all", "front", nil),
 		r("year_reached", "news", "all", "front", nil),
 		r("town_population", "news", "all", "city", nil),
@@ -199,6 +202,34 @@ func (m *messages) seed(rules bool) error {
 	return nil
 }
 
+// seedNew adds the messages of events that did not exist before.
+func (m *messages) seedNew(events ...string) error {
+	have, err := msgItems[msgTemplate](m.srv.db, "message_templates")
+	if err != nil {
+		return err
+	}
+	ids := map[string]string{}
+	for _, t := range have {
+		ids[t.Builtin] = t.ID
+		if ids["plain"] == "" {
+			ids["plain"] = t.ID
+		}
+	}
+	for _, r := range builtinRules(ids) {
+		if !slices.Contains(events, r.Event) {
+			continue
+		}
+		if r.Template == "" {
+			r.Template = ids["plain"]
+		}
+		r.ID = newID()
+		if err := m.srv.db.saveMsgItem("message_rules", r.ID, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 /* ---- web interface ---- */
 
 func (s *server) getMessages(w http.ResponseWriter, r *http.Request, _ *Admin) {
@@ -211,7 +242,7 @@ func (s *server) getMessages(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	s.messages.mu.RLock()
 	defer s.messages.mu.RUnlock()
 	reply(w, map[string]any{"templates": s.messages.templates, "rules": s.messages.rules, "log": list, "events": msgEvents,
-		"vars": generalVars, "colours": msgColours, "now": now.Format("15:04"), "zone": now.Format("MST")})
+		"vars": generalVars, "rulesText": s.rules.text(), "colours": msgColours, "now": now.Format("15:04"), "zone": now.Format("MST")})
 }
 
 // sample are values for a trial, from the running game where it has them.
@@ -239,6 +270,8 @@ func (m *messages) sample(r *msgRule) (map[string]string, int) {
 		v["value"] = pounds(max(1, r.Number))
 	case "server_slow":
 		v["value"] = "50 %"
+	case "company_opened", "company_expired":
+		v["value"] = "7"
 	default:
 		v["value"] = thousands(digits(r.Number))
 	}
