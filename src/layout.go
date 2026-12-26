@@ -27,7 +27,7 @@ const (
 var (
 	lineHeights = []int{12, 20, 12, 7}
 	msgAligns   = []string{"", "left", "right"}
-	listItem    = regexp.MustCompile(`^(\d+\.|[-*•])[ \x{a0}]`)
+	listItem    = regexp.MustCompile(`^(\d{1,3}\.|[-*•])[ \x{a0}]`)
 	fontSizes   = []int{10, 18, 10, 6} // of msgFonts at the scale 100 %
 	pcFonts     = newMeasure(fontWidths, fontKerning, allScales()...)
 	webFonts    = newMeasure(webWidths, nil, 100)
@@ -223,6 +223,16 @@ func messagePieces(lines [][]msgPiece, vars map[string]string) ([][2]any, error)
 	return rowPieces(styledRows(lines, vars))
 }
 
+// item says how many letters the sign of a list has at the start of a row and whether it is a number.
+func (r styledRow) item() (n int, numbered bool) {
+	var s strings.Builder
+	for _, c := range r.cells[:min(6, len(r.cells))] {
+		s.WriteRune(c.r)
+	}
+	sign := listItem.FindString(s.String())
+	return utf8.RuneCountInString(sign), sign != "" && sign[0] >= '0' && sign[0] <= '9'
+}
+
 func (r styledRow) height() int {
 	if len(r.cells) == 0 {
 		return lineHeights[0]
@@ -242,18 +252,24 @@ func rowsHeight(rows []styledRow) (h int) {
 }
 
 // broken cuts a row into lines that fit. Lines after the first one of a list are indented.
-func (m *measure) broken(row styledRow, width int, align string) (out []styledRow) {
+// Numbers of a list are moved to the right, so that all of its texts start below each other.
+func (m *measure) broken(row styledRow, width int, align string, numbers []float64) (out []styledRow) {
 	if len(row.cells) == 0 {
 		return []styledRow{row}
 	}
 	indent := []cell{}
 	if align == "left" {
-		var s strings.Builder
-		for _, c := range row.cells[:min(6, len(row.cells))] {
-			s.WriteRune(c.r)
-		}
-		if n := utf8.RuneCountInString(listItem.FindString(s.String())); n > 0 {
-			indent = m.blanks(row.cells[0], m.widths(row.cells[:n]))
+		if n, numbered := row.item(); n > 0 {
+			own := m.widths(row.cells[:n])
+			if numbered {
+				gap := make([]float64, len(own))
+				for i := range own {
+					gap[i] = numbers[i] - own[i]
+				}
+				row.cells = append(m.blanks(row.cells[0], gap), row.cells...)
+				own = numbers
+			}
+			indent = m.blanks(row.cells[0], own)
 		}
 	}
 	add := func(l []cell) {
@@ -351,12 +367,20 @@ func (m *measure) aligned(row styledRow, width int, align string) styledRow {
 
 // brokenText breaks and aligns the rows of the text, the look stays as it is.
 func (m *measure) brokenText(rows []styledRow, width int, align string) (out []styledRow) {
+	numbers := make([]float64, len(m.scales)) // the widest number of a list
+	for _, r := range rows {
+		if n, numbered := r.item(); r.text && numbered {
+			for i, w := range m.widths(r.cells[:n]) {
+				numbers[i] = max(numbers[i], w)
+			}
+		}
+	}
 	for _, r := range rows {
 		if !r.text {
 			out = append(out, r)
 			continue
 		}
-		for _, l := range m.broken(r, width, align) {
+		for _, l := range m.broken(r, width, align, numbers) {
 			out = append(out, m.aligned(l, width, align))
 		}
 	}

@@ -53,7 +53,7 @@ func TestLayout(t *testing.T) {
 	if _, err := pcFonts.layout(train, map[string]string{"text": strings.Repeat("W", 600)}, "news", "left"); err != nil && err != codeError("msg_long") {
 		t.Error(err)
 	}
-	b := pcFonts.broken(styledRow{cells: styledRows([][]msgPiece{{{Text: "1. " + strings.Repeat("abc ", 60)}}}, nil)[0].cells}, windowWidth, "left")
+	b := pcFonts.brokenText([]styledRow{{cells: styledRows([][]msgPiece{{{Text: "1. " + strings.Repeat("abc ", 60)}}}, nil)[0].cells, text: true}}, windowWidth, "left")
 	if len(b) < 2 || b[1].cells[0].r != nbsp || !b[1].next {
 		t.Error("no indent")
 	}
@@ -87,6 +87,36 @@ func TestLayoutAtScales(t *testing.T) {
 			}
 			if worst > []float64{7, 8.5, 0.1, 23}[f] { // tiny letters are only a few pixels wide
 				t.Errorf("font %d %s: lines differ by %.1f at %d %%", f, align, worst, at)
+			}
+		}
+	}
+}
+
+// Texts of a list start below each other, whatever the number of digits is.
+func TestListColumn(t *testing.T) {
+	text := "Rules:\n9. Words of a rule that needs more than one line, because it is long.\n10. Words\n111. Words of a rule that needs more than one line, too, because it is long.\n2026. A year is no number of a list."
+	for f, font := range []string{"n", "b", "m"} {
+		for name, m := range map[string]*measure{"pc": pcFonts, "web": webFonts} {
+			rows := m.brokenText(styledRows([][]msgPiece{{{Text: "{text}", Font: font}}}, map[string]string{"text": text}), windowWidth, "left")
+			for i, s := range m.scales {
+				if s%25 != 0 {
+					continue
+				}
+				lo, hi, seen := math.Inf(1), 0.0, 0
+				for _, r := range rows[1 : len(rows)-1] {
+					at := 0
+					for at < len(r.cells) && strings.ContainsRune("0123456789. \u00a0", r.cells[at].r) {
+						at++
+					}
+					if at == len(r.cells) || r.cells[0].r == '2' || string(r.cells[at].r) == "A" {
+						continue
+					}
+					w := m.widths(r.cells[:at])[i] * 100 / float64(s)
+					lo, hi, seen = min(lo, w), max(hi, w), seen+1
+				}
+				if seen < 5 || hi-lo > 5 { // the live game has wide spaces in large letters
+					t.Errorf("%s font %d at %d %%: texts of %d lines start %.1f apart", name, f, s, seen, hi-lo)
+				}
 			}
 		}
 	}

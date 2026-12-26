@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.2 (2026-12-26)
+
+* Numbers of lists in messages are aligned to the right, so that the texts of 1 to 9 and of 10 and more start below each
+  other
+
 ## 1.19.1 (2026-12-26)
 
 * Messages on the left or right are laid out for every scale of the interface: straight at 225 % or 300 %, within a few
