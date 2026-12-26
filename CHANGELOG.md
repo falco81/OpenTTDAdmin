@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.19.1 (2026-12-26)
+
+* Messages on the left or right are laid out for every scale of the interface: straight at 225 % or 300 %, within a few
+  pixels elsewhere. The game rounds the width of every letter
+  and moves some pairs of letters together, so lines were shifted for example at 225 %
+* Votes to disconnect a player are safer: at least 3 voices are always needed, one address has one voice, only players
+  who were here for a while before the vote have one, the number of voices needed does not sink when players leave, a
+  player whom a vote has kept is left alone for a while, and who has voted somebody out has to wait before the next vote
+
 ## 1.19.0 (2026-12-26)
 
 * Messages: the text of every message can lie on the left, in the middle or on the right. The preview shows it exactly as

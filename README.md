@@ -257,8 +257,10 @@ it into the message for the first visit, for every connection or for the answer 
 * Protected companies and computer players are left alone, and so is a company with somebody inside.
 * The game is saved as `before-rules-DAY` before a rule deletes an abandoned company. If the save fails, nothing is deleted.
 
-* A vote needs the chosen share of all players without the one it is about. Players with a role cannot be voted out, and
-  a pause by an administrator cannot be ended by players. A pause that was voted for ends by itself.
+* A vote needs the chosen share of all players without the one it is about. One address has one voice, and only players
+  who were on the server for a while before the vote have one. At least 3 voices are needed to disconnect somebody, so
+  two players cannot throw each other out. After a failed vote the player is left alone for a while, and who has voted
+  somebody out has to wait before the next vote. Players with a role cannot be voted out, and a pause by an administrator cannot be ended by players. A pause that was voted for ends by itself.
 * A contest is counted by the server and goes on after a restart. Its first three stay on the page.
 * Before a new map the game is saved as `before-new-map-…`. Without that save there is no new map.
 

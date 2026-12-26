@@ -114,10 +114,11 @@ var ruleDefs = []ruleDef{
 	{Key: "auto_ban", Group: "chat", Bans: true, Number: []int64{3, 1, 20}, Unit: "count", english: "Who gets disconnected for {for} {n}× within {within} is banned {ban}.",
 		czech: "Koho server odpojí za {for} {n}× za {within}, dostane ban {ban}."},
 
-	{Key: "vote_kick", Group: "votes", Number: []int64{60, 50, 100}, Unit: "percent",
-		Options: []option{numberOption("voters", "count", 3, 2, 50), numberOption("time", "seconds", 60, 20, 300), numberOption("away", "minutes", 15, 0, 1440), numberOption("wait", "minutes", 5, 0, 120)},
-		english: "Players can vote somebody out: !votekick NAME, then !yes or !no. It takes {n} of the players.",
-		czech:   "Hráči můžou někoho vyhodit hlasováním: !votekick JMÉNO, pak !ano nebo !ne. Je potřeba {n} hráčů."},
+	{Key: "vote_kick", Group: "votes", Number: []int64{60, 51, 100}, Unit: "percent",
+		Options: []option{numberOption("voters", "count", 3, leastToKick, 50), numberOption("stay", "minutes", 10, 0, 1440), numberOption("time", "seconds", 60, 20, 300), numberOption("away", "minutes", 15, 0, 1440),
+			numberOption("wait", "minutes", 15, 1, 1440), numberOption("spare", "minutes", 60, 0, 1440)},
+		english: "Players can vote somebody out: !votekick NAME, then !yes or !no. It takes {n} of the players and at least 3 voices.",
+		czech:   "Hráči můžou někoho vyhodit hlasováním: !votekick JMÉNO, pak !ano nebo !ne. Je potřeba {n} hráčů a nejméně 3 hlasy."},
 	{Key: "vote_pause", Group: "votes", Number: []int64{60, 50, 100}, Unit: "percent",
 		Options: []option{numberOption("voters", "count", 2, 1, 50), numberOption("time", "seconds", 60, 20, 300), numberOption("length", "minutes", 10, 1, 120), numberOption("wait", "minutes", 5, 0, 120)},
 		english: "Players can vote for a pause of at most {length}: !votepause, then !yes or !no. It takes {n} of the players.",
@@ -216,6 +217,9 @@ func parseRules(text string) (*gameRules, error) {
 		if !ok && d.Number != nil {
 			r.Number = d.Number[0]
 		}
+		if d.Key == "vote_kick" {
+			r.Number = max(r.Number, d.Number[1]) // an older version allowed less
+		}
 		if d.Words && strings.Trim(r.Words, " ,*") == "" {
 			r.Words = d.words()
 		}
@@ -226,8 +230,10 @@ func parseRules(text string) (*gameRules, error) {
 			r.Forget = forgetMinutes
 		}
 		for _, o := range d.Options {
-			if _, ok := r.Options[o.Key]; !ok {
+			if v, ok := r.Options[o.Key]; !ok {
 				r.Options = withOption(r.Options, o.Key, o.Limits[0])
+			} else if o.Kind == "number" && v < o.Limits[1] { // an older version allowed less
+				r.Options = withOption(r.Options, o.Key, o.Limits[1])
 			}
 		}
 		if d.Bans && r.Counts == nil {

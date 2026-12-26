@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,39 @@ func TestLayout(t *testing.T) {
 	}
 }
 
+// Lines have to begin at the same place whatever scale of the interface a player has.
+func TestLayoutAtScales(t *testing.T) {
+	text := "Welcome to [CZ] OpenTTD - Europe (no map restart), Falco!\n\n1. Be polite and play fair.\n2. Do not block tracks, roads or stations of others.\n" +
+		"3. Do not cause crashes and do not flood the land of others.\n4. Do not buy land or build tracks only to be in the way.\n" +
+		"7. If the owner of a company does not play for 30 days, the company is deleted.\n8. A company without vehicles is deleted when nobody plays it for 24 hours.\n" +
+		"9. Companies per player: 1 at most.\n10. Choose a name of your own. Who is called just Player is disconnected after 5 minutes.\n" +
+		"12. Do not change your name all the time. More than 3× in 1 hour brings a warning and then a disconnection.\n13. Nestav koleje jen proto, aby překážely ostatním hráčům."
+	for f, font := range []string{"n", "b", "m", "t"} {
+		for _, align := range []string{"left", "right"} {
+			rows := pcFonts.brokenText(styledRows([][]msgPiece{{{Text: "{text}", Font: font}}}, map[string]string{"text": text}), windowWidth, align)
+			worst, at := 0.0, 0
+			for i, s := range pcFonts.scales {
+				if s%25 != 0 {
+					continue // the slider of the game stops at these
+				}
+				lo, hi := math.Inf(1), 0.0
+				for _, r := range rows {
+					if len(r.cells) > 0 {
+						w := pcFonts.widths(r.cells)[i] / 2 * 100 / float64(s)
+						lo, hi = min(lo, w), max(hi, w)
+					}
+				}
+				if hi-lo > worst {
+					worst, at = hi-lo, s
+				}
+			}
+			if worst > []float64{7, 8.5, 0.1, 23}[f] { // tiny letters are only a few pixels wide
+				t.Errorf("font %d %s: lines differ by %.1f at %d %%", f, align, worst, at)
+			}
+		}
+	}
+}
+
 func TestContest(t *testing.T) {
 	now := time.Date(2026, 12, 26, 19, 0, 0, 0, time.Local) // Saturday
 	for _, c := range []struct {
@@ -86,22 +120,51 @@ func TestContest(t *testing.T) {
 
 func TestVoteCount(t *testing.T) {
 	s := Snapshot{}
+	add := func(id int, ip string) {
+		s.Clients = append(s.Clients, Client{ID: uint32(id), Key: fmt.Sprint("k", id), IP: ip, joined: true})
+	}
 	for i := 1; i <= 5; i++ {
-		s.Clients = append(s.Clients, Client{ID: uint32(i), Key: fmt.Sprint("k", i), joined: true})
+		add(i, fmt.Sprint("192.0.2.", i))
 	}
-	s.Clients = append(s.Clients, Client{ID: 6, Key: "k1", joined: true}, Client{ID: 7, Key: "w", Web: true, joined: true})
-	b := &ballot{rule: "vote_kick", target: s.Clients[4], voices: map[string]bool{"k1": true, "k5": false, "gone": true}}
-	yes, need, passed, failed := b.count(s, 60)
-	if yes != 1 || need != 3 || passed || failed {
-		t.Error(yes, need, passed, failed)
+	add(6, "192.0.2.1") // a second game of the first player
+	add(7, "192.0.2.5") // and of the one it is about
+	add(8, "192.0.2.8") // has just come
+	s.Clients = append(s.Clients, Client{ID: 9, Key: "w", Web: true, joined: true})
+	here := func(c Client) time.Duration {
+		if c.ID == 8 {
+			return time.Minute
+		}
+		return time.Hour
 	}
-	b.voices["k2"], b.voices["k3"] = false, false
-	if _, _, _, failed = b.count(s, 60); !failed {
+	b := &ballot{rule: "vote_kick", target: s.Clients[4], voices: map[string]bool{"192.0.2.1": true, "192.0.2.5": true, "192.0.2.8": true}}
+	b.who = voters(s, b, here, 10*time.Minute)
+	b.need = needed(b.rule, len(b.who), 60)
+	if yes, passed, failed := b.count(s); len(b.who) != 4 || b.need != 3 || yes != 1 || passed || failed {
+		t.Error(b.who, b.need, yes, passed, failed)
+	}
+	b.voices["192.0.2.2"], b.voices["192.0.2.3"] = false, false
+	if _, _, failed := b.count(s); !failed {
 		t.Error("cannot pass any more")
 	}
-	b.voices["k2"], b.voices["k3"] = true, true
-	if _, _, passed, _ = b.count(s, 60); !passed {
+	b.voices["192.0.2.2"], b.voices["192.0.2.3"] = true, true
+	if _, passed, _ := b.count(s); !passed {
 		t.Error("did not pass")
+	}
+	s.Clients = s.Clients[1:3] // the others leave, that must not make it easier
+	if _, passed, failed := b.count(s); passed || !failed {
+		t.Error("two players decided")
+	}
+	for all, want := range map[int]int{1: 3, 2: 3, 4: 3, 5: 3, 8: 5, 10: 6} {
+		if n := needed("vote_kick", all, 51); n != want {
+			t.Error(all, n)
+		}
+	}
+	if voiceOf(Client{IP: "2001:db8::1"}) != voiceOf(Client{IP: "2001:db8::2"}) || voiceOf(Client{Key: "a"}) != "a" {
+		t.Error("addresses")
+	}
+	g, err := parseRules(`{"rules":{"vote_kick":{"on":true,"number":50,"options":{"voters":2,"wait":5}}}}`)
+	if err != nil || g.num("vote_kick") != 51 || g.opt("vote_kick", "voters") != 3 || g.opt("vote_kick", "stay") != 10 || g.check() != nil {
+		t.Error(err, g.Rules["vote_kick"])
 	}
 }
 

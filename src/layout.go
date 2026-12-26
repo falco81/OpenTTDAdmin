@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,14 +28,57 @@ var (
 	lineHeights = []int{12, 20, 12, 7}
 	msgAligns   = []string{"", "left", "right"}
 	listItem    = regexp.MustCompile(`^(\d+\.|[-*•])[ \x{a0}]`)
-	pcFonts     = letterSizes(fontWidths)
-	webFonts    = letterSizes(webWidths)
+	fontSizes   = []int{10, 18, 10, 6} // of msgFonts at the scale 100 %
+	pcFonts     = newMeasure(fontWidths, fontKerning, allScales()...)
+	webFonts    = newMeasure(webWidths, nil, 100)
 )
 
-// measure knows how wide letters are.
-type measure []map[rune]int
+// measure knows how wide letters are. The game rounds every letter to whole pixels and moves some
+// pairs of letters together, so at some scales
+// of the interface letters and spaces grow differently. The server does not know the scale of a player,
+// therefore lines are filled up in a way that suits all of them.
+type measure struct {
+	fonts  []map[rune]int
+	pairs  []map[[2]rune]int // how much a letter changes when another one follows
+	scales []int
+	usual  []float64 // how wide ordinary text is at a scale, compared with 100 %
+}
 
-func letterSizes(fonts []map[int]string) (out measure) {
+func allScales() (out []int) {
+	for s := 100; s <= 500; s += 5 {
+		out = append(out, s)
+	}
+	return out
+}
+
+const usualText = "The owner of a company does not play for days, players are disconnected and build stations or tracks. "
+
+func newMeasure(fonts []map[int]string, kerning []map[string]map[int]string, scales ...int) *measure {
+	m := &measure{fonts: letterSizes(fonts), scales: scales}
+	for _, f := range kerning {
+		pairs := map[[2]rune]int{}
+		for first, changes := range f {
+			for k, second := range changes {
+				for _, a := range first {
+					for _, b := range second {
+						pairs[[2]rune{a, b}] = k
+					}
+				}
+			}
+		}
+		m.pairs = append(m.pairs, pairs)
+	}
+	text := []cell{}
+	for _, r := range usualText {
+		text = append(text, cell{r: r})
+	}
+	for _, w := range m.widths(text) {
+		m.usual = append(m.usual, w/float64(m.widthOf(text)))
+	}
+	return m
+}
+
+func letterSizes(fonts []map[int]string) (out []map[rune]int) {
 	for _, f := range fonts {
 		m := map[rune]int{}
 		for w, letters := range f {
@@ -58,8 +102,8 @@ type styledRow struct {
 	next  bool // it continues the row before
 }
 
-func (m measure) width(c cell) int {
-	if w, ok := m[c.f][c.r]; ok {
+func (m *measure) width(c cell) int {
+	if w, ok := m.fonts[c.f][c.r]; ok {
 		return w
 	}
 	if slices.Index(msgIcons, c.r) > 0 {
@@ -68,11 +112,37 @@ func (m measure) width(c cell) int {
 	return []int{7, 14, 8, 5}[c.f]
 }
 
-func (m measure) widthOf(l []cell) (w int) {
-	for _, c := range l {
-		w += m.width(c)
+func (m *measure) widthOf(l []cell) (w int) {
+	for i, c := range l {
+		w += m.width(c) + m.closer(l, i)
 	}
 	return w
+}
+
+// closer says how much the width of a letter changes because of the next one.
+func (m *measure) closer(l []cell, i int) int {
+	if i+1 == len(l) || l[i].f >= len(m.pairs) || l[i].f != l[i+1].f || l[i].c != l[i+1].c {
+		return 0
+	}
+	return m.pairs[l[i].f][[2]rune{l[i].r, l[i+1].r}]
+}
+
+// widths says how wide letters are at every scale.
+func (m *measure) widths(l []cell) []float64 {
+	out := make([]float64, len(m.scales))
+	for n, c := range l {
+		w, k, base := m.width(c), m.closer(l, n), fontSizes[c.f]
+		icon := slices.Index(msgIcons, c.r) > 0
+		for i, s := range m.scales {
+			if icon {
+				out[i] += float64(w*s) / 100
+			} else {
+				size := float64(base * s / 100)
+				out[i] += math.Floor(float64(w)*size/float64(base)+0.5) + math.Round(float64(k)*size/float64(base))
+			}
+		}
+	}
+	return out
 }
 
 // styledRows fills the values into a template.
@@ -172,7 +242,7 @@ func rowsHeight(rows []styledRow) (h int) {
 }
 
 // broken cuts a row into lines that fit. Lines after the first one of a list are indented.
-func (m measure) broken(row styledRow, width int, align string) (out []styledRow) {
+func (m *measure) broken(row styledRow, width int, align string) (out []styledRow) {
 	if len(row.cells) == 0 {
 		return []styledRow{row}
 	}
@@ -183,7 +253,7 @@ func (m measure) broken(row styledRow, width int, align string) (out []styledRow
 			s.WriteRune(c.r)
 		}
 		if n := utf8.RuneCountInString(listItem.FindString(s.String())); n > 0 {
-			indent = m.blanks(row.cells[0], m.widthOf(row.cells[:n]))
+			indent = m.blanks(row.cells[0], m.widths(row.cells[:n]))
 		}
 	}
 	add := func(l []cell) {
@@ -223,18 +293,56 @@ func (m measure) broken(row styledRow, width int, align string) (out []styledRow
 	return out
 }
 
-func (m measure) blanks(like cell, width int) []cell {
-	like.r = nbsp
-	n := max(0, (width+m.width(like)/2)/m.width(like))
-	return slices.Repeat([]cell{like}, n)
+// blanks makes a gap that is as wide as wanted at every scale. Every kind of space is rounded in its own
+// way, so a mixture of them can follow letters. The monospaced font has no part in
+// it: the game loads it only when it is needed, so its size on the screen of a player is not known.
+func (m *measure) blanks(like cell, want []float64) (out []cell) {
+	hard, soft := like, like
+	hard.r, soft.r = nbsp, ' '
+	h, w := m.widths([]cell{hard}), m.widths([]cell{soft})
+	best, a, b := math.Inf(1), 0, 0
+	for y := 0; y == 0 || float64(y)*w[0] < want[0]; y++ {
+		middle := int((want[0] - float64(y)*w[0]) / h[0])
+		for x := max(0, middle-4); x <= middle+5; x++ {
+			if y > 0 && x < 2 {
+				continue // the game drops soft spaces at the ends of a line
+			}
+			off := 0.0
+			for i, s := range m.scales {
+				d := (float64(x)*h[i] + float64(y)*w[i] - want[i]) * 100 / float64(s)
+				if s%25 == 0 {
+					d *= 2 // the game offers these
+				}
+				off += d * d
+			}
+			if off < best {
+				best, a, b = off, x, y
+			}
+		}
+	}
+	if a > 0 {
+		out = append(out, hard)
+		out = append(out, slices.Repeat([]cell{soft}, b)...)
+		out = append(out, slices.Repeat([]cell{hard}, a-1)...)
+	}
+	return out
 }
 
-func (m measure) aligned(row styledRow, width int, align string) styledRow {
+func (m *measure) aligned(row styledRow, width int, align string) styledRow {
 	if len(row.cells) == 0 || align == "" {
 		return row
 	}
-	if left := width - m.widthOf(row.cells); align == "left" {
-		row.cells = append(slices.Clone(row.cells), m.blanks(row.cells[len(row.cells)-1], left)...)
+	// The last letter is measured as it is when a space follows.
+	space := row.cells[len(row.cells)-1]
+	space.r = nbsp
+	left, one := m.widths(append(slices.Clone(row.cells), space)), m.widths([]cell{space})
+	for i := range left {
+		left[i] = float64(width)*m.usual[i] - left[i] + one[i]
+	}
+	if align == "left" {
+		gap := m.blanks(row.cells[len(row.cells)-1], left)
+		slices.Reverse(gap)
+		row.cells = append(slices.Clone(row.cells), gap...)
 	} else {
 		row.cells = append(m.blanks(row.cells[0], left), row.cells...)
 	}
@@ -242,7 +350,7 @@ func (m measure) aligned(row styledRow, width int, align string) styledRow {
 }
 
 // brokenText breaks and aligns the rows of the text, the look stays as it is.
-func (m measure) brokenText(rows []styledRow, width int, align string) (out []styledRow) {
+func (m *measure) brokenText(rows []styledRow, width int, align string) (out []styledRow) {
 	for _, r := range rows {
 		if !r.text {
 			out = append(out, r)
@@ -270,7 +378,7 @@ func smallText(lines [][]msgPiece) (out [][]msgPiece) {
 }
 
 // layout returns the rows of a newspaper or of one or more windows.
-func (m measure) layout(lines [][]msgPiece, vars map[string]string, via, align string) ([][]styledRow, error) {
+func (m *measure) layout(lines [][]msgPiece, vars map[string]string, via, align string) ([][]styledRow, error) {
 	if via != "window" {
 		rows := styledRows(compact(lines, vars["text"]), vars)
 		if align != "" {
