@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.1 (2026-12-26)
+
+* Live game: only the cursor of the game is shown over the game, the arrow of the computer is hidden there
+
 ## 1.20.0 (2026-12-26)
 
 * New map by itself: it can also come after years of the game or after real days on one map, start from a saved game
