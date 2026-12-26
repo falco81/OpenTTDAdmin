@@ -240,7 +240,7 @@ it into the message for the first visit, for every connection or for the answer 
 | Group | What the server can do by itself |
 |---|---|
 | Abandoned companies | open them when the owner is away, give them to the first player without a company, make room on a full server, delete them, delete companies without vehicles, spare big companies |
-| Players | limit companies per player, give a starting bonus (needs editing), insist on a name other than Player, change names that look like the team of the server, disconnect long-time spectators |
+| Players | limit companies per player, give a starting bonus (needs editing), insist on a name other than Player, change names that look like the team of the server, warn about changing the name too often, disconnect long-time spectators |
 | Chat | warn about rude words and flooding, then disconnect |
 
 * Everything is off at first. Days are real days and only count while the game server and OpenTTDAdmin run.

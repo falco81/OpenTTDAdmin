@@ -258,6 +258,13 @@ func (s *server) recordChat(m ChatMessage) {
 	s.hub.broadcast("chat", m)
 	s.messages.chat(m)
 	s.rules.chat(m)
+	if m.Kind == "rename" {
+		for _, c := range s.game.snapshot().Clients {
+			if c.ID == m.client {
+				s.rules.nameSeen(c, m.Text, false)
+			}
+		}
+	}
 }
 
 func (s *server) getChat(w http.ResponseWriter, r *http.Request, _ *Admin) {

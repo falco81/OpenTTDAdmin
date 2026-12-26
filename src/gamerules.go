@@ -30,10 +30,11 @@ type ruleDef struct {
 	Number  []int64 `json:"limits,omitempty"` // default, minimum, maximum
 	Unit    string  `json:"unit,omitempty"`
 	Words   bool    `json:"takes_words,omitempty"`
-	Danger  bool    `json:"danger,omitempty"` // it deletes companies
-	Warns   bool    `json:"warns,omitempty"`  // warnings come first
-	Bans    bool    `json:"bans,omitempty"`   // it bans players
-	Script  bool    `json:"script,omitempty"` // it needs editing switched on
+	Danger  bool    `json:"danger,omitempty"`  // it deletes companies
+	Warns   bool    `json:"warns,omitempty"`   // warnings come first
+	Windows bool    `json:"windows,omitempty"` // it counts within some minutes
+	Bans    bool    `json:"bans,omitempty"`    // it bans players
+	Script  bool    `json:"script,omitempty"`  // it needs editing switched on
 	english string
 	czech   string
 }
@@ -70,6 +71,8 @@ var ruleDefs = []ruleDef{
 		czech: "Zvol si vlastní jméno. Kdo se jmenuje jen Player, toho server po {n:for} odpojí."},
 	{Key: teamNames, Group: "players", Warns: true, Number: []int64{2, 0, 10}, Unit: "count", Words: true, english: "Do not pretend to be an administrator of the server. The server changes such names and disconnects who does not stop.",
 		czech: "Nevydávej se za správce serveru. Taková jména server změní a kdo nepřestane, toho odpojí."},
+	{Key: nameChanges, Group: "players", Warns: true, Windows: true, Number: []int64{3, 1, 50}, Unit: "count", english: "Do not change your name all the time. More than {n}× in {window} brings a warning and then a disconnection.",
+		czech: "Neměň si jméno pořád dokola. Víc než {n}× za {window} znamená upozornění a pak odpojení."},
 	{Key: "spectators", Group: "players", Number: []int64{60, 5, 1440}, Unit: "minutes", english: "Who only watches is disconnected after {n}.",
 		czech: "Kdo jen přihlíží, toho server po {n:for} odpojí."},
 
@@ -112,6 +115,7 @@ type ruleState struct {
 	Number int64    `json:"number"`
 	Words  string   `json:"words,omitempty"`
 	Text   string   `json:"text,omitempty"`   // instead of the standard sentence
+	Window int64    `json:"window,omitempty"` // minutes in which changes of a name count together
 	Forget int64    `json:"forget,omitempty"` // minutes after which warnings no longer count, -1 for never
 	Within int64    `json:"within,omitempty"` // days in which disconnections count together
 	Length int64    `json:"length,omitempty"` // days of a ban, -1 for good
@@ -169,6 +173,9 @@ func parseRules(text string) (*gameRules, error) {
 		}
 		if d.Words && strings.Trim(r.Words, " ,*") == "" {
 			r.Words = d.words()
+		}
+		if d.Windows && r.Window == 0 {
+			r.Window = changesMinutes
 		}
 		if d.Warns && r.Forget == 0 {
 			r.Forget = forgetMinutes
@@ -230,6 +237,13 @@ func (g *gameRules) check() error {
 			if r.Within < 1 || r.Within > 365 || r.Length < -1 || r.Length > 3650 {
 				return codeError("bad_value")
 			}
+		}
+		if !d.Windows {
+			r.Window = 0
+		} else if r.Window == 0 {
+			r.Window = changesMinutes
+		} else if r.Window < 1 || r.Window > 24*60 {
+			return codeError("bad_value")
 		}
 		if !d.Warns {
 			r.Forget = 0
@@ -298,6 +312,13 @@ func amount(n int64, unit, lang string, after bool) string {
 	return t
 }
 
+func windowText(minutes int64, lang string) string {
+	if minutes >= 60 && minutes%60 == 0 {
+		return amount(minutes/60, "hours", lang, false)
+	}
+	return amount(minutes, "minutes", lang, false)
+}
+
 func (d *ruleDef) sentence(r ruleState, lang string) string {
 	s := d.english
 	if lang == "cs" {
@@ -307,7 +328,7 @@ func (d *ruleDef) sentence(r ruleState, lang string) string {
 		s = r.Text
 	}
 	return strings.NewReplacer("{n}", amount(r.Number, d.Unit, lang, false), "{n:for}", amount(r.Number, d.Unit, lang, true),
-		"{within}", amount(r.Within, "days", lang, false), "{ban}", banLength(r.Length, lang), "{for}", offenceNames(r.Counts, lang)).Replace(s)
+		"{window}", windowText(r.Window, lang), "{within}", amount(r.Within, "days", lang, false), "{ban}", banLength(r.Length, lang), "{for}", offenceNames(r.Counts, lang)).Replace(s)
 }
 
 // useful tells rules that only mean something together with another one.

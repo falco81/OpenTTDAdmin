@@ -198,6 +198,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
 	s.loadBadges()
 	s.game.bare = s.badges.bare
+	s.game.onRcon = func(cmd string) { s.rules.names.given(cmd, s.badges.bare) }
 	s.game.onChat = s.recordChat
 	s.game.onTell = func(id uint32, text string) { s.history.told("answer", []uint32{id}, 0, text) }
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }

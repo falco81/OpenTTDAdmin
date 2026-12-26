@@ -184,6 +184,7 @@ func (s *server) watchBadges(ctx context.Context) {
 			if c.Key == "" || c.Name == "" {
 				continue // the role is not known yet
 			}
+			s.rules.nameSeen(c, c.Name, true)
 			role := s.roleOf(c.Key)
 			if role != "" || c.Web {
 				delete(counted, c.ID)
@@ -210,6 +211,7 @@ func (s *server) watchBadges(ctx context.Context) {
 				given[c.ID] = want
 			}
 		}
+		s.rules.names.tidy(here, time.Now())
 		for id := range done {
 			if !here[id] {
 				delete(done, id)

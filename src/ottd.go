@@ -133,6 +133,7 @@ type Game struct {
 	onChat   func(ChatMessage)
 	bare     func(string) string  // the name of a player without the tag of a role
 	onTell   func(uint32, string) // the interface wrote to one player
+	onRcon   func(string)         // before a command is sent
 	onReady  func()
 	onClient func(Client)
 	onClosed func(company int, era string)
@@ -676,6 +677,9 @@ func (g *Game) rcon(ctx context.Context, cmd string) ([]string, error) {
 			g.job = nil
 		}
 		g.jobMu.Unlock()
+	}
+	if g.onRcon != nil {
+		g.onRcon(cmd)
 	}
 	if err := g.send(pkt(admRcon).str(cmd)); err != nil {
 		drop()

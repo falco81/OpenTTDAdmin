@@ -34,6 +34,8 @@ type rules struct {
 	named   map[uint32]time.Time // since when somebody has a standard name
 	watched map[uint32]time.Time // since when somebody only watches
 
+	names nameWatch
+
 	chatMu sync.Mutex
 	warned map[string]*warnings
 	penal  penalties
@@ -663,7 +665,7 @@ const warningsOption = "rule_warnings"
 
 // warnsBefore is how many warnings come before the disconnection.
 func (g *gameRules) warnsBefore(rule string) int {
-	if rule == "flood" {
+	if rule == "flood" || rule == nameChanges {
 		return 1
 	}
 	return int(g.num(rule))

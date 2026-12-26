@@ -27,6 +27,7 @@ var offences = []struct{ key, english, czech string }{
 	{"flood", "flooding the chat", "zahlcování chatu"},
 	{"real_name", "the name Player", "jméno Player"},
 	{teamNames, "names like the server team", "jména podobná správcům"},
+	{nameChanges, "changing the name too often", "časté změny jména"},
 	{"spectators", "only watching", "pouhé přihlížení"},
 }
 
@@ -165,6 +166,7 @@ func (r *rules) punish(ctx context.Context, c Client, rule, en, cs string) {
 	r.chatMu.Lock()
 	b := r.penal.strike(c, rule, g.Rules[banRule], now)
 	if b != nil {
+		r.turned = c.ID // leaves now, no need to be turned away once more
 		b.Address = err == nil && !ip.IsLoopback() && (alone || c.Key == "")
 	}
 	r.savePenalties(g, now)

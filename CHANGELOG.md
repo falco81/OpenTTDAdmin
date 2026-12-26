@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0 (2026-12-26)
+
+* New rule **Changing the name often**: who changes the name more than 3 times in 10 minutes is warned and then
+  disconnected, also when coming back under another name. The number and the time can be chosen, the disconnection can
+  lead to an automatic ban. Names changed by the server or an administrator do not count
+
 ## 1.17.0 (2026-12-26)
 
 * New rule **Names like the server team**: players without a role cannot be called Admin, (Moderator) Bob, Adm1n or like
