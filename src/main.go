@@ -189,6 +189,10 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	if err := s.rules.load(); err != nil {
 		return err
 	}
+	s.history = history{srv: s, here: map[uint32]*visit{}}
+	if err := s.loadRoles(); err != nil {
+		return err
+	}
 	s.game = newGame(cfg.AdminAddr, cfg.adminPassword, hub)
 	s.game.onChat = s.recordChat
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
@@ -198,7 +202,10 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	if err := s.loadOpen(); err != nil {
 		return err
 	}
-	s.game.onReady = func() { s.applyManaged(ctx) }
+	s.game.onReady = func() {
+		s.giveConsole(ctx)
+		s.applyManaged(ctx)
+	}
 	if err := s.loadMeta(); err != nil {
 		return err
 	}
@@ -214,6 +221,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.backups.watch(ctx)
 	go s.messages.watch(ctx)
 	go s.rules.watch(ctx)
+	go s.history.watch(ctx)
 	go s.mods.recover(ctx)
 
 	ln, err := net.Listen("tcp", cfg.Listen)

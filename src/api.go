@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path"
@@ -41,6 +42,8 @@ type server struct {
 	backups     backups
 	messages    messages
 	rules       rules
+	history     history
+	roles       roles
 	mods        mods
 	pictures    pictures
 	quit        func() // ends the service, systemd starts it again
@@ -146,6 +149,12 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/mods/client/file", s.auth(s.getClientMod))
 	m.HandleFunc("GET /api/messages", s.auth(s.getMessages))
 	m.HandleFunc("POST /api/messages", s.auth(s.postMessages))
+	m.HandleFunc("GET /api/players", s.auth(s.getHistoryPlayers))
+	m.HandleFunc("GET /api/players/one", s.auth(s.getHistoryPlayer))
+	m.HandleFunc("GET /api/players/search", s.auth(s.getHistorySearch))
+	m.HandleFunc("GET /api/players/file", s.auth(s.getHistoryFile))
+	m.HandleFunc("POST /api/players", s.auth(s.postHistory))
+	m.HandleFunc("POST /api/players/role", s.auth(s.postRole))
 	m.HandleFunc("GET /api/rules", s.auth(s.getRules))
 	m.HandleFunc("POST /api/rules", s.auth(s.postRules))
 	m.HandleFunc("GET /api/backups", s.auth(s.getBackups))
@@ -238,6 +247,7 @@ func (s *server) recordChat(m ChatMessage) {
 	if m.client != 0 && s.chatCommand(m) {
 		return
 	}
+	s.history.line(&m)
 	if err := s.db.addChat(&m); err != nil {
 		log.Printf("chat history: %v", err)
 	}
@@ -282,7 +292,7 @@ func (s *server) postChat(w http.ResponseWriter, r *http.Request, a *Admin) {
 		m.Kind = "admin_private"
 		for _, c := range s.game.snapshot().Clients {
 			if int(c.ID) == in.ID {
-				m.Author = a.Name + " → " + c.Name
+				m.Author, m.visit = a.Name+" → "+c.Name, s.history.visitOf(c)
 			}
 		}
 	}
@@ -443,6 +453,13 @@ func (s *server) postAction(w http.ResponseWriter, r *http.Request, a *Admin) {
 			}
 		}
 		cmd = fmt.Sprintf("ban %d%s", in.Client, reason)
+	case "ban_address": // somebody who is not here now
+		ip, err := netip.ParseAddr(in.Value)
+		if err != nil || ip.IsLoopback() || ip.Zone() != "" {
+			fail(w, http.StatusBadRequest, "ban_address")
+			return
+		}
+		cmd = "ban " + ip.String() + reason
 	case "unban":
 		if _, err := strconv.Atoi(in.Value); err != nil {
 			fail(w, http.StatusBadRequest, "bad_request")

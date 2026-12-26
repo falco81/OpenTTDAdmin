@@ -70,6 +70,11 @@ func (s *server) rememberPlayer(ctx context.Context, c Client) {
 		return
 	}
 	s.game.setKey(c.ID, key)
+	for _, p := range s.game.snapshot().Clients {
+		if p.ID == c.ID {
+			s.history.identify(p)
+		}
+	}
 	if res, err := s.db.db.Exec(`INSERT INTO players (pubkey,name,seen) VALUES (?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),seen=VALUES(seen)`, key, c.Name, time.Now().UTC()); err != nil {
 		log.Printf("players: %v", err)
 	} else if n, err := res.RowsAffected(); err == nil && n == 1 { // two when the row was there
@@ -305,7 +310,7 @@ func (s *server) chatCommand(m ChatMessage) bool {
 	}
 	f := strings.Fields(m.Text)
 	cmd := strings.ToLower(f[0])
-	if cmd != "!join" && cmd != "!password" && cmd != "!help" {
+	if cmd != "!join" && cmd != "!password" && cmd != "!help" && !slices.Contains(staffCommands, cmd) {
 		return false
 	}
 	go func() {
@@ -335,6 +340,10 @@ func (s *server) runChatCommand(ctx context.Context, m ChatMessage, cmd string, 
 		return nil
 	}
 	public := m.Kind == "chat"
+	if slices.Contains(staffCommands, cmd) {
+		_, rest, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
+		return s.runStaffCommand(ctx, who, cmd, strings.TrimSpace(rest))
+	}
 	switch cmd {
 	case "!join":
 		if len(args) != 2 {
@@ -389,7 +398,14 @@ func (s *server) runChatCommand(ctx context.Context, m ChatMessage, cmd string, 
 		s.db.addAudit(who.Name, "player_password", fmt.Sprintf("company %d", who.Company))
 		return []string{"The password of your company was changed."}
 	}
-	return []string{helpJoin, helpPassword, helpPrivate}
+	help := []string{helpJoin, helpPassword, helpPrivate}
+	switch s.roleOf(who.Key) {
+	case roleAdmin:
+		help = append(append(help, staffHelp...), `Any command of the server: open the console of your game and write rcon * "command"`)
+	case roleModerator:
+		help = append(help, staffHelp...)
+	}
+	return help
 }
 
 // Changes inside a company are carried out by a small game script, because the

@@ -388,6 +388,15 @@ func gameDate(days uint32) string {
 	return t.Format("2006-01-02")
 }
 
+// leaveReason names the errors of the game that say something about a player. Not joining a company
+// or a full server are errors too.
+func leaveReason(code int) string {
+	if n, ok := map[int]string{1: "desync", 2: "desync", 3: "lost", 5: "mods", 8: "version", 9: "name", 20: "name", 10: "password", 11: "cheat", 13: "cheat", 12: "kicked", 14: "full", 15: "commands", 16: "timeout", 17: "slow", 18: "timeout", 19: "slow", 21: "allowlist"}[code]; ok {
+		return n
+	}
+	return "error"
+}
+
 func (g *Game) handle(t int, r *reader) {
 	changed := true
 	var event *ChatMessage // what a player did, shown between the chat messages
@@ -437,7 +446,7 @@ func (g *Game) handle(t int, r *reader) {
 		go g.send(pkt(admPoll).u8(1).u32(id))
 		if c := g.clients[id]; c != nil {
 			c.joined = true
-			event = &ChatMessage{Kind: "join", Author: c.Name}
+			event = &ChatMessage{Kind: "join", Author: c.Name, client: id}
 		}
 		changed = false
 	case srvClientUpd:
@@ -448,18 +457,21 @@ func (g *Game) handle(t int, r *reader) {
 			}
 			switch {
 			case c.Name != name:
-				event = &ChatMessage{Kind: "rename", Author: c.Name, Text: name}
+				event = &ChatMessage{Kind: "rename", Author: c.Name, Text: name, client: id}
 			case c.Company != co && co == spectator:
-				event = &ChatMessage{Kind: "spectate", Author: name}
+				event = &ChatMessage{Kind: "spectate", Author: name, client: id}
 			case c.Company != co:
-				event = &ChatMessage{Kind: "company", Author: name, Company: co}
+				event = &ChatMessage{Kind: "company", Author: name, Company: co, client: id}
 			}
 			c.Name, c.Company = name, co
 		}
 	case srvClientQuit, srvClientErr:
 		id := r.u32()
 		if c := g.clients[id]; c != nil {
-			event = &ChatMessage{Kind: "leave", Author: c.Name}
+			event = &ChatMessage{Kind: "leave", Author: c.Name, client: id}
+			if t == srvClientErr {
+				event.Text = leaveReason(r.u8())
+			}
 		}
 		delete(g.clients, id)
 	case srvCompanyNew:

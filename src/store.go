@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -20,6 +21,7 @@ type ChatMessage struct {
 	Text    string    `json:"text"`
 
 	client uint32 // the player who wrote it, only known while it is new
+	visit  int64
 }
 
 // AuditEntry records one administrative action.
@@ -193,6 +195,24 @@ var migrations = [][]string{
 			pubkey CHAR(64) NOT NULL,
 			PRIMARY KEY (seed, pubkey))`,
 	},
+	{
+		`CREATE TABLE visits (
+			id BIGINT AUTO_INCREMENT PRIMARY KEY,
+			client INT UNSIGNED NOT NULL,
+			pubkey CHAR(64) NOT NULL,
+			name VARCHAR(255) NOT NULL,
+			ip VARCHAR(64) NOT NULL,
+			web BOOLEAN NOT NULL,
+			started DATETIME(3) NOT NULL,
+			seen DATETIME(3) NOT NULL,
+			ended DATETIME(3) NULL,
+			reason VARCHAR(16) NOT NULL,
+			KEY (pubkey, id),
+			KEY (ip),
+			KEY (ended))`,
+		`ALTER TABLE chat ADD COLUMN visit BIGINT NOT NULL DEFAULT 0, ADD KEY (visit)`,
+		`ALTER TABLE players ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT '', ADD COLUMN note TEXT NOT NULL DEFAULT ''`,
+	},
 }
 
 // dataSource describes the connection. With parse, times are read as times and not as texts.
@@ -271,7 +291,7 @@ func (s *store) setOption(name, value string) error {
 
 func (s *store) addChat(m *ChatMessage) error {
 	m.Time = time.Now().UTC()
-	r, err := s.db.Exec(`INSERT INTO chat (time,kind,author,company,text) VALUES (?,?,?,?,?)`, m.Time, m.Kind, m.Author, m.Company, m.Text)
+	r, err := s.db.Exec(`INSERT INTO chat (time,kind,author,company,text,visit) VALUES (?,?,?,?,?,?)`, m.Time, m.Kind, m.Author, m.Company, m.Text, m.visit)
 	if err == nil {
 		m.ID, _ = r.LastInsertId()
 	}
@@ -418,6 +438,8 @@ func (s *store) cleanup() {
 	s.db.Exec(`DELETE FROM sessions WHERE expires<?`, now)
 	s.db.Exec(`DELETE FROM status_history WHERE time<?`, now.AddDate(0, 0, -90))
 	s.db.Exec(`DELETE FROM company_stats WHERE time<?`, now.AddDate(0, 0, -90))
-	s.db.Exec(`DELETE FROM chat WHERE time<?`, now.AddDate(-1, 0, 0))
+	if err := s.forgetOld(); err != nil {
+		log.Printf("history: %v", err)
+	}
 	s.db.Exec(`DELETE FROM audit WHERE time<?`, now.AddDate(-1, 0, 0))
 }

@@ -146,6 +146,7 @@ func (r *rules) kick(ctx context.Context, c Client, rule, en, cs string) {
 		return
 	}
 	r.note("rule_kick", "%s: %s", rule, c.Name)
+	r.srv.history.add("rule_kick", c, rule)
 }
 
 /* ---- the loop ---- */
@@ -210,7 +211,7 @@ func (r *rules) visitors(ctx context.Context, g *gameRules, s Snapshot, now time
 		return false, now.Sub(m[c.ID]) >= time.Duration(g.num(rule))*time.Minute
 	}
 	for _, c := range people(s) {
-		if !c.joined {
+		if !c.joined || r.srv.roleOf(c.Key) != "" {
 			continue
 		}
 		here[c.ID] = true
@@ -318,7 +319,7 @@ func (r *rules) founded(ctx context.Context, g *gameRules, s Snapshot, now time.
 			return err
 		}
 		r.known[key] = true
-		if n := g.num("one_company"); g.on("one_company") && int64(owned(owners, p.Key, c.ID)) >= n {
+		if n := g.num("one_company"); g.on("one_company") && r.srv.roleOf(p.Key) == "" && int64(owned(owners, p.Key, c.ID)) >= n {
 			if err := r.remove(ctx, id, true); err != nil {
 				return err
 			}
@@ -665,7 +666,7 @@ func (r *rules) chat(m ChatMessage) {
 			who = c
 		}
 	}
-	if who.ID == 0 || who.Web {
+	if who.ID == 0 || who.Web || r.srv.roleOf(who.Key) != "" {
 		return
 	}
 	now := time.Now()
@@ -710,6 +711,7 @@ func (r *rules) chat(m ChatMessage) {
 		}
 		r.tell(who.ID, en+" Next time you may be disconnected.", cs+" Příště tě server může odpojit.")
 		r.note("rule_warned", "%s: %s", rule, who.Name)
+		r.srv.history.add("rule_warned", who, rule)
 	}()
 }
 

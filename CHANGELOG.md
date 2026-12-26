@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.0 (2026-12-26)
+
+* The page **Players** is new: a list of everybody who has ever been on the server, with search by name, address, key and note,
+  and a card of each player with visits, time on the server, names, addresses, other players from the same address and access
+* History for incidents: connections with the reason of their end, chat, changes of names and companies, kicks, warnings and
+  disconnections by the rules, commands. It can be filtered and downloaded as a text
+* Search in the chat of all players. Bans of addresses also when the player is not here
+* Roles that belong to the key of a player: server admin (console of the server without a password, commands in the chat),
+  moderator (commands `!kick`, `!ban`, `!pause`, `!unpause`) and trusted player. Rules for players and chat leave them out
+* Delete a line, a visit, a player, the whole chat or everything, and choose how long the history is kept (one year at first)
+
 ## 1.13.1 (2026-12-26)
 
 * The rule about rude words comes with a list of common Czech, English, Polish and German ones, ready to be edited

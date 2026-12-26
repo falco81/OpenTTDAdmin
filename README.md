@@ -8,7 +8,8 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Map**: the whole map in the real graphics of the game, with operations on the right mouse button
 * **Overview**: server state, start, stop, restart, pause, save
 * **Status**: performance of the game and of the server, with charts for up to 90 days
-* **Players**: kick, ban, move, rename, choose the companies they may join
+* **Players**: everybody who has ever been on the server, with visits, addresses, names, chat and incidents, search,
+  notes, roles, kick, ban, move, rename and the companies they may join
 * **Companies**: money, loan, name, colours, vehicles, passwords, access, development over 90 days, delete
 * **World**: towns, industries, stations, signs, land
 * **Server rules**: words for players and rules that the server keeps by itself, such as what happens to abandoned companies
@@ -357,6 +358,13 @@ After 8 wrong passwords within 10 minutes further attempts from that address are
 * Keep the admin port 3977 closed in the firewall.
 * A join password set in the interface is passed through the game console and appears in the system log.
 * Players in the browser client share the address 127.0.0.1, so they can be kicked but not banned.
+
+* The history of players keeps names, public keys, addresses, times of visits and the chat for one year. The period can be
+  changed and everything deleted on the page Players under **Stored history**. These are personal data: tell your players
+  about it. Backups contain them too, and still do after they are deleted here.
+* The game does not pass on private messages between two players and the chat inside a company, so they are not recorded.
+* The role **Server admin** gives a player the console of the game server from inside their game (`rcon * "command"`), without
+  a password. It belongs to their key (`rcon_authorized_keys`). Moderators can only kick, ban and pause with commands in the chat.
 
 ## Files
 

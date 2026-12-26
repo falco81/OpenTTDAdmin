@@ -222,6 +222,8 @@ const EVENTS = {
   backups() { loadBackups().then(() => { if (S.view === 'backups') refreshView(); }).catch(() => {}); },
   updates() { loadUpdate().then(() => { if (S.view === 'updates') refreshView(); }).catch(() => {}); },
   state(d) {
+    const keys = (l) => l.map((c) => c.id + c.key).join(), other = keys(S.clients) !== keys(d.clients);
+    if (other) peopleChanged();
     const was = S.game.connected, editing = S.game.script, styled = S.game.styled;
     S.game = d.game; S.clients = d.clients; S.companies = d.companies;
     refreshTop(); if (S.view === 'live') drawLiveBar();
@@ -232,6 +234,7 @@ const EVENTS = {
   },
   chat(m) {
     if (m.kind === 'join') liveJoined(m.author);
+    peopleChanged();
     S.chat.push(m);
     if (S.view === 'chat') appendChat(m);
     else if (['chat', 'team', 'private'].includes(m.kind)) { S.unread++; refreshTop(); }
@@ -334,7 +337,7 @@ function refreshView() {
 async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
-    players: async () => { S.bans = S.game.connected ? await api('bans') : []; }, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
+    players: loadPlayers, settings: loadSettings, chat: async () => { if (!S.chat.length) await loadChat(); },
     saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: loadRules, mods: loadMods
   }[v];
   if (!need) return;
@@ -439,15 +442,8 @@ const players = {
   async ban(c) { const r = await ask({title: t('ban_title', c.name), help: t('ban_help', c.ip), ok: t('ban'), bad: true, fields: reasonField()}); if (r) { await api('action', {action: 'ban', client: c.id, text: r.text}); toast(t('banned')); loadView().catch(report); } }
 };
 const playerItems = (c) => [c.name, [t('write'), () => players.write(c)], S.companies.length ? [t('access'), () => players.access(c)] : false, [t('move'), () => players.move(c)], [t('rename'), () => players.rename(c)],
+  c.key ? [t('pl_open'), () => pickPerson(c.key)] : false,
   companyById(c.company) ? [t('open_company', companyName(c.company)), () => pickCompany(c.company)] : false, c.key ? [t('copy_key'), () => copyText(c.key)] : false, c.web ? false : [t('copy_address'), () => copyText(c.ip)], null, [t('kick'), () => players.kick(c), 'bad'], c.web ? false : [t('ban'), () => players.ban(c), 'bad']];
-PAGES.players = () => {
-  const row = (c) => h('tr', {oncontextmenu: contextMenu(() => playerItems(c))}, h('td', {}, h('b', {}, c.name)), h('td', {}, companyTag(c.company)), h('td', {class: 'nowrap'}, c.web ? h('span', {class: 'tag'}, t('web_client')) : c.ip), h('td', {}, keyText(c.key, 'p' + c.id)), h('td', {}, h('div', {class: 'row', style: {flexWrap: 'nowrap'}},
-    [['write', 'w', ''], S.companies.length ? ['access', 'a', ''] : null, ['move', 'm', ''], ['kick', 'k', 'bad'], c.web ? null : ['ban', 'b', 'bad']].filter(Boolean).map(([k, f, cls]) => button(t(k), act(() => players[k](c)), 'small ' + cls, {'data-focus': f + c.id})), more(() => playerItems(c), 'pm' + c.id))));
-  const unban = (b) => act(async () => { await api('action', {action: 'unban', value: b.index}); await loadView(); }, 'unbanned');
-  return [header(t('players')), offlineNote(), h('div', {class: 'stack'},
-    h('section', {class: 'sheet'}, S.clients.length ? h('div', {class: 'table'}, h('table', {}, h('thead', {}, h('tr', {}, ['name', 'company', 'address', 'player_key', 'actions_col'].map((k) => h('th', {}, k === 'actions_col' ? h('span', {class: 'sr'}, t('action')) : t(k))))), h('tbody', {}, S.clients.map(row)))) : h('div', {class: 'empty'}, t('no_players'))),
-    h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('bans'))), S.bans && S.bans.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, S.bans.map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {}, b.address), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans'))))];
-};
 
 /* ---- chat ---- */
 async function loadChat() { const d = await api('chat'); S.chat = d.reverse(); S.chatEnd = d.length < 100; if (S.view === 'chat') refreshView(); }
