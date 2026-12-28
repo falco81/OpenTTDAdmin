@@ -46,6 +46,7 @@ type server struct {
 	roles       roles
 	badges      badges
 	mods        mods
+	addons      addonStore
 	pictures    pictures
 	quit        func() // ends the service, systemd starts it again
 }
@@ -137,12 +138,17 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/update", s.auth(s.getUpdate))
 	m.HandleFunc("POST /api/update", s.auth(s.postUpdate))
 
+	m.HandleFunc("GET /api/addons", s.auth(s.getAddons))
+	m.HandleFunc("POST /api/addons", s.auth(s.postAddons))
+	m.HandleFunc("GET /api/addons/running", s.auth(s.getAddonsRunning))
+	m.HandleFunc("PUT /api/addons/file", s.auth(s.uploadAddon))
 	m.HandleFunc("GET /api/mods", s.auth(s.getMods))
 	m.HandleFunc("POST /api/mods", s.auth(s.postMods))
 	m.HandleFunc("GET /api/mods/running", s.auth(s.getRunningMods))
 	m.HandleFunc("GET /api/mods/catalogue", s.auth(s.getModCatalogue))
 	m.HandleFunc("PUT /api/mods/file", s.auth(s.uploadMod))
 	m.HandleFunc("GET /api/mods/picture", s.auth(s.getModPicture))
+	m.HandleFunc("GET /api/mods/readme", s.auth(s.getReadme))
 	m.HandleFunc("GET /api/mods/pictures", s.auth(s.getModPictures))
 	m.HandleFunc("POST /api/mods/pictures", s.auth(s.postModPictures))
 	m.HandleFunc("GET /api/mods/compat", s.auth(s.getModCompat))

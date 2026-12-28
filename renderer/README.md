@@ -7,8 +7,8 @@ tile server to the null video driver and allows a build without a window.
 The program is started by the web service with a copy of the running game and ends when
 nobody has looked at the map for 15 minutes. It is separate from the game server.
 
-`modtool.cpp` uses the same program for mods: it describes NewGRF files, tries a list of them on a small map, and
-changes the list of a saved game. It does one job given in the environment variable `OPENTTD_MOD_JOB` and ends.
+`modtool.cpp` uses the same program for mods and add-ons: it describes NewGRF files, computer players and game scripts,
+tries a list of mods on a small map, changes the list of a saved game and draws scenarios from above. It does one job given in the environment variable `OPENTTD_MOD_JOB` and ends.
 
 ## Building
 

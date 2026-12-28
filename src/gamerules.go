@@ -298,7 +298,7 @@ func (g *gameRules) check() error {
 		r.Options = more
 		if d.Key != mapRule {
 			r.Save, r.From, r.Server = "", "", ""
-		} else if !validMapSave(r.Save) || r.From != "" && !saveName.MatchString(r.From) {
+		} else if !validMapSave(r.Save) || r.From != "" && !saveName.MatchString(r.From) && !mapSource.MatchString(r.From) {
 			return codeError("bad_name")
 		} else if n := (&gameRules{Lang: g.Lang, Rules: map[string]ruleState{mapRule: r}}).serverName(); len(n) > longestServerName || strings.ContainsAny(n, "\"\\\r\n\x00") {
 			return codeError("bad_server_name")

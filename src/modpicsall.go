@@ -26,8 +26,28 @@ const (
 var pictureLimits = []int{3, 20, 100, 0}
 
 type pictureOptions struct {
-	Limit int  `json:"limit"` // MB
-	Again bool `json:"again"` // also mods from which nothing could be drawn
+	Limit int      `json:"limit"` // MB
+	Again bool     `json:"again"` // also mods from which nothing could be drawn
+	What  []string `json:"what"`  // newgrf, scenario, heightmap
+}
+
+var pictureKinds = []string{"newgrf", "scenario", "heightmap"}
+
+func (o *pictureOptions) valid() bool {
+	return slices.Contains(pictureLimits, o.Limit) && len(o.What) > 0 && len(o.What) <= len(pictureKinds) &&
+		!slices.ContainsFunc(o.What, func(k string) bool { return !slices.Contains(pictureKinds, k) })
+}
+
+// pictureList returns everything of one kind that the catalogue has.
+func (s *server) pictureList(ctx context.Context, kind string, again bool) ([]*catalogueItem, error) {
+	if kind == "newgrf" {
+		return s.mods.list(ctx, again)
+	}
+	l, err := s.addons.list(ctx, kind, again)
+	if err != nil {
+		return nil, err
+	}
+	return l.items, nil
 }
 
 // pictureRun is the state of one run. The page shows it as a progress bar.
@@ -52,7 +72,9 @@ func (r *pictureRun) active() bool { return r != nil && (r.State == "list" || r.
 
 func (s *store) pictureOptions() pictureOptions {
 	o := pictureOptions{Limit: 3}
-	s.jsonOption(picturesOption, &o)
+	if s.jsonOption(picturesOption, &o); len(o.What) == 0 {
+		o.What = pictureKinds
+	}
 	return o
 }
 
@@ -94,24 +116,18 @@ func (s *server) getModPictures(w http.ResponseWriter, r *http.Request, _ *Admin
 		Count int    `json:"count"`
 		Bytes uint64 `json:"bytes"`
 	}
-	list, err := s.mods.list(r.Context(), false)
-	if err != nil {
-		modFail(w, err)
-		return
+	type part struct {
+		All     int     `json:"all"`
+		Drawn   int     `json:"drawn"`
+		None    int     `json:"none"`
+		Missing []group `json:"missing"`
+		Again   []group `json:"again"`
 	}
 	have, o := pictureFiles(), s.db.pictureOptions()
-	drawn, none := 0, 0
-	for _, c := range list {
-		if d, tried := have[c.key()]; d {
-			drawn++
-		} else if tried {
-			none++
-		}
-	}
-	count := func(again bool) (out []group) {
+	count := func(list []*catalogueItem, again bool) (out []group) {
 		for _, l := range pictureLimits {
 			g := group{Limit: l}
-			for _, c := range missingPictures(list, have, pictureOptions{l, again}) {
+			for _, c := range missingPictures(list, have, pictureOptions{Limit: l, Again: again}) {
 				g.Count++
 				g.Bytes += uint64(c.Size)
 			}
@@ -119,8 +135,24 @@ func (s *server) getModPictures(w http.ResponseWriter, r *http.Request, _ *Admin
 		}
 		return out
 	}
-	reply(w, map[string]any{"all": len(list), "drawn": drawn, "none": none, "missing": count(false), "again": count(true),
-		"options": o, "run": s.pictures.progress()})
+	parts := map[string]part{}
+	for _, kind := range pictureKinds {
+		list, err := s.pictureList(r.Context(), kind, false)
+		if err != nil {
+			modFail(w, err)
+			return
+		}
+		x := part{All: len(list), Missing: count(list, false), Again: count(list, true)}
+		for _, c := range list {
+			if d, tried := have[c.key()]; d {
+				x.Drawn++
+			} else if tried {
+				x.None++
+			}
+		}
+		parts[kind] = x
+	}
+	reply(w, map[string]any{"parts": parts, "options": o, "run": s.pictures.progress()})
 }
 
 func (p *pictures) progress() *pictureRun {
@@ -147,7 +179,7 @@ func (s *server) postModPictures(w http.ResponseWriter, r *http.Request, a *Admi
 	}
 	switch in.Action {
 	case "options", "start":
-		if !slices.Contains(pictureLimits, in.Limit) {
+		if !in.pictureOptions.valid() {
 			fail(w, http.StatusBadRequest, "bad_request")
 			return
 		}
@@ -196,13 +228,17 @@ func (p *pictures) start(o pictureOptions, auto bool) bool {
 	p.run, p.batch = &pictureRun{State: "list", Auto: auto, Start: time.Now().UTC()}, nil
 	run := p.run
 	p.mu.Unlock()
-	p.srv.db.setJSONOption(picturesResume, map[string]any{"limit": o.Limit, "auto": auto, "on": true})
+	p.srv.db.setJSONOption(picturesResume, map[string]any{"limit": o.Limit, "what": o.What, "auto": auto, "on": true})
 	p.srv.hub.broadcast("modpictures", run)
 	go func() {
-		list, err := p.srv.mods.list(context.Background(), true)
-		if err != nil {
-			p.finish("failed", err)
-			return
+		list := []*catalogueItem{}
+		for _, kind := range o.What {
+			l, err := p.srv.pictureList(context.Background(), kind, true)
+			if err != nil {
+				p.finish("failed", err)
+				return
+			}
+			list = append(list, l...)
 		}
 		todo := missingPictures(list, pictureFiles(), o)
 		p.change(func(r *pictureRun) {
@@ -326,9 +362,25 @@ func (p *pictures) clean() {
 	if n == 0 {
 		return
 	}
+	maps, err := p.srv.addons.files(context.Background())
+	if err != nil {
+		return
+	}
+	for _, f := range maps {
+		keep[f.key()] = true
+	}
+	for _, kind := range []string{"scenario", "heightmap"} {
+		l, err := p.srv.addons.list(context.Background(), kind, false)
+		if err != nil || len(l.items) == 0 {
+			return
+		}
+		for _, c := range l.items {
+			keep[c.key()] = true
+		}
+	}
 	for key := range pictureFiles() {
 		if !keep[key] {
-			for _, what := range []string{"-s.png", "-l.png", noPicture} {
+			for _, what := range []string{"-s.png", "-l.png", mapInfoEnd, readmeEnd, noPicture} {
 				os.Remove(picturePath(key, what))
 			}
 		}
@@ -343,10 +395,14 @@ func (p *pictures) planned(now time.Time) {
 	}
 	var on struct {
 		Limit    int
+		What     []string
 		Auto, On bool
 	}
 	if p.srv.db.jsonOption(picturesResume, &on); on.On {
-		p.start(pictureOptions{Limit: on.Limit}, on.Auto)
+		if len(on.What) == 0 { // from a version without maps
+			on.What = []string{"newgrf"}
+		}
+		p.start(pictureOptions{Limit: on.Limit, What: on.What}, on.Auto)
 		return
 	}
 	var last *found
@@ -354,6 +410,7 @@ func (p *pictures) planned(now time.Time) {
 		last = &found{Time: r.Start, Error: r.Error}
 	}
 	if p.srv.db.plan("pictures").due(now, last) {
-		p.start(pictureOptions{Limit: p.srv.db.pictureOptions().Limit}, true)
+		o := p.srv.db.pictureOptions()
+		p.start(pictureOptions{Limit: o.Limit, What: o.What}, true)
 	}
 }

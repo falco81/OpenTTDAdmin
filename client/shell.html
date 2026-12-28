@@ -123,6 +123,21 @@ window.onerror = function () { Module.onAbort(); };
   };
 })();
 </script>
+<script>
+// The browser draws letters that the game does not have, see fonts in client/openttd.patch. These fonts look like the game.
+(function () {
+  var configure = Module.openttdConfigure;
+  Module.openttdConfigure = function (FS, dir) {
+    configure(FS, dir);
+    Module.addRunDependency('fonts');
+    var late = new Promise(function (done) { setTimeout(done, 4000); });
+    var all = Promise.all(['Sans', 'Small', 'Serif', 'Mono'].map(function (n) {
+      return new FontFace('OpenTTD ' + n, 'url(/fonts/OpenTTD-' + n + '.ttf)').load().then(function (f) { document.fonts.add(f); }).catch(function (e) { console.warn(e); });
+    }));
+    Promise.race([all, late]).then(function () { Module.removeRunDependency('fonts'); });
+  };
+})();
+</script>
 {{{ SCRIPT }}}
 </body>
 </html>

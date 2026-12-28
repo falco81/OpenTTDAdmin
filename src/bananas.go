@@ -30,6 +30,7 @@ const (
 
 // catalogueItem is one mod in the catalogue. UID and MD5 are the same as in the file.
 type catalogueItem struct {
+	Type    string   `json:"type"`
 	Content uint32   `json:"content"` // number for the download
 	Size    uint32   `json:"size"`
 	Name    string   `json:"name"`
@@ -43,6 +44,7 @@ type catalogueItem struct {
 	Kind    string   `json:"kind"`
 	Regions []string `json:"regions"`
 	Old     bool     `json:"old"`
+	Does    []string `json:"does,omitempty"` // vehicles that a computer player uses
 	kind    int
 	rank    int // place among well-known mods
 }
@@ -104,7 +106,11 @@ func readItem(r *reader) (*catalogueItem, error) {
 		c.Text = strings.TrimSpace(strings.Join(lines, "\n"))
 	}
 	r.take(1)
-	c.ID = strings.ToUpper(hex.EncodeToString(swapped(r.take(4))))
+	id := r.take(4)
+	if k := kindNumber(c.kind); k != nil {
+		c.Type = k.name
+	}
+	c.ID = strings.ToUpper(hex.EncodeToString(swapped(id)))
 	c.MD5 = strings.ToUpper(hex.EncodeToString(r.take(16)))
 	for range r.u8() {
 		c.Needs = append(c.Needs, r.u32())
@@ -119,14 +125,14 @@ func readItem(r *reader) (*catalogueItem, error) {
 	return c, nil
 }
 
-// listContent loads the whole list of mods for a version of the game.
-func listContent(ctx context.Context, version string) ([]*catalogueItem, error) {
+// listContent loads the whole list of one type of content for a version of the game.
+func listContent(ctx context.Context, kind int, version string) ([]*catalogueItem, error) {
 	c, err := dialContent(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
-	if err := c.ask(pkt(0).u8(contentNewGRF).u32(0xffffffff).u8(1).str("vanilla").str(version)); err != nil {
+	if err := c.ask(pkt(0).u8(kind).u32(0xffffffff).u8(1).str("vanilla").str(version)); err != nil {
 		return nil, err
 	}
 	out := []*catalogueItem{}
@@ -295,7 +301,7 @@ func fetchContent(ctx context.Context, i *catalogueItem, dir string) (string, er
 	if n > maxModDownload {
 		return "", codeError("mod_big")
 	}
-	if err := checkTar(f.Name()); err != nil {
+	if err := checkTar(f.Name(), kindNamed(i.Type).holds); err != nil {
 		return "", err
 	}
 	to := filepath.Join(dir, safeModName(<-name)+".tar")
@@ -315,8 +321,8 @@ func safeModName(s string) string {
 	return s[:min(len(s), 120)]
 }
 
-// checkTar accepts only an archive with plain files inside it, at least one of them a mod.
-func checkTar(p string) error {
+// checkTar accepts only an archive with plain files inside it, at least one of them with such an end of its name.
+func checkTar(p string, holds []string) error {
 	f, err := os.Open(p)
 	if err != nil {
 		return err
@@ -334,7 +340,7 @@ func checkTar(p string) error {
 		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir || !filepath.IsLocal(filepath.FromSlash(h.Name)) {
 			return codeError("not_a_mod")
 		}
-		found = found || strings.HasSuffix(strings.ToLower(h.Name), ".grf")
+		found = found || endsWith(h.Name, holds)
 	}
 	if !found {
 		return codeError("not_a_mod")

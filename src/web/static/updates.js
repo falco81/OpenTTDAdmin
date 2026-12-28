@@ -8,7 +8,7 @@ const INSTALL_STEPS = [['start', 'upd_start'], ['download', 'upd_download'], ['v
 const firstTime = (kind, j) => kind === 'game' && !j.from; // the first installation has no version before it
 const PRODUCT = {app: 'OpenTTDAdmin', game: 'gup_server'};
 const productOf = (kind) => (kind === 'game' ? S.update.game : kind === 'mods' || kind === 'pictures' ? S.update[kind] : S.update);
-const modUpdatesFound = () => ((S.update && S.update.mods.found && S.update.mods.found.mods) || []);
+const modUpdatesFound = () => { const f = S.update && S.update.mods.found; return f ? (f.mods || []).concat(f.addons || []) : []; };
 const updateRunning = (kind) => !!(S.update && productOf(kind).job && UPDATE_STEPS[kind].some(([s]) => s === productOf(kind).job.state));
 const foundIn = (p) => (p.found && (p.found.releases || p.found.games)) || [];
 const updatesFound = () => (S.update ? foundIn(S.update).length + foundIn(S.update.game).length : 0);

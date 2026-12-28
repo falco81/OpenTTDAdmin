@@ -70,7 +70,7 @@ func appendGamma(b []byte, i int) []byte {
 }
 
 // scriptChunk returns the replaced contents of the chunk that names the game script.
-func scriptChunk(c *cursor) ([]byte, error) {
+func scriptChunk(c *cursor, want usedScript, force bool) ([]byte, error) {
 	head := c.take(c.gamma() - 1)
 	body := c.take(c.gamma() - 1)
 	if c.u8() != 0 || c.err != nil {
@@ -89,16 +89,16 @@ func scriptChunk(c *cursor) ([]byte, error) {
 		}
 		switch {
 		case field == "name" && kind&0x0F == 10:
-			if name := string(old.take(old.gamma())); name != "" && name != scriptName {
+			if name := string(old.take(old.gamma())); name != "" && name != want.Name && !force {
 				return nil, errOtherScript
 			}
-			data = append(appendGamma(data, len(scriptName)), scriptName...)
+			data = append(appendGamma(data, len(want.Name)), want.Name...)
 		case field == "settings" && kind&0x0F == 10:
 			old.take(old.gamma())
-			data = appendGamma(data, 0)
+			data = append(appendGamma(data, len(want.Settings)), want.Settings...)
 		case field == "version" && kind == 6:
 			old.take(4)
-			data = binary.BigEndian.AppendUint32(data, 1)
+			data = binary.BigEndian.AppendUint32(data, uint32(int32(want.Number)))
 		default:
 			return nil, fmt.Errorf("unknown field %q (%d) in the game script data", field, kind)
 		}
@@ -109,9 +109,14 @@ func scriptChunk(c *cursor) ([]byte, error) {
 	return append(out, 0), old.err
 }
 
-// attachScript copies a saved game and makes it use the game script of OpenTTDAdmin.
-// Everything else in the file stays exactly as it is.
+// attachScript copies a saved game and makes it use the game script of OpenTTDAdmin, unless it has another one.
 func attachScript(from, to string) error {
+	return changeScript(from, to, usedScript{Name: scriptName, Number: 1}, false)
+}
+
+// changeScript copies a saved game and makes it use a script, or none when it has no name. The script starts
+// from the beginning. Everything else in the file stays exactly as it is.
+func changeScript(from, to string, want usedScript, force bool) error {
 	f, err := os.Open(from)
 	if err != nil {
 		return err
@@ -158,7 +163,7 @@ func attachScript(from, to string) error {
 		kind := c.u8()
 		start := c.pos
 		if id == "GSDT" && kind&0x0F == 3 {
-			chunk, err := scriptChunk(c)
+			chunk, err := scriptChunk(c, want, force)
 			if err != nil {
 				return err
 			}

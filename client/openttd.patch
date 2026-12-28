@@ -1,6 +1,8 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a6dc5d8..a8a7718 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -373,7 +373,7 @@
+@@ -373,7 +373,7 @@ if(EMSCRIPTEN)
      add_definitions(-s DISABLE_EXCEPTION_CATCHING=0)
  
      # Export functions to Javascript.
@@ -9,19 +11,161 @@
  
      # Preload all the files we generate during build.
      # As we do not compile with FreeType / FontConfig, we also have no way to
---- a/src/network/network.cpp
-+++ b/src/network/network.cpp
-@@ -41,6 +41,9 @@
- #include <charconv>
+diff --git a/src/fontcache/spritefontcache.cpp b/src/fontcache/spritefontcache.cpp
+index b912bb1..57bb7ac 100644
+--- a/src/fontcache/spritefontcache.cpp
++++ b/src/fontcache/spritefontcache.cpp
+@@ -19,8 +19,96 @@
+ #include "../table/control_codes.h"
+ #include "../table/unicode.h"
  
- #include "table/strings.h"
++#ifdef __EMSCRIPTEN__
++#	include <emscripten.h>
++#	include "../blitter/factory.hpp"
++#	include "../spriteloader/spriteloader.hpp"
++#endif
 +
-+#include "../map_func.h"
-+#include "../viewport_func.h"
- 
  #include "../safeguards.h"
  
-@@ -1355,5 +1358,12 @@
++#ifdef __EMSCRIPTEN__
++/* Added by OpenTTDAdmin: letters that the sprite font does not have are drawn by the browser, which knows
++ * all alphabets. Fonts of the game come first, so that Cyrillic and Greek look like the rest of the game. */
++EM_JS(void, em_draw_glyph, (int c, int font, int px, int side, uint8_t *pixels, int *box), {
++	var g = Module.glyphCanvas;
++	if (!g) {
++		var e = document.createElement('canvas');
++		g = Module.glyphCanvas = e.getContext('2d', {willReadFrequently: true});
++	}
++	if (g.canvas.width !== side) g.canvas.width = g.canvas.height = side;
++	g.clearRect(0, 0, side, side);
++	g.font = px + 'px ' + ['"OpenTTD Sans"', '"OpenTTD Small"', '"OpenTTD Serif"', '"OpenTTD Mono"'][font] + ', sans-serif';
++	g.textBaseline = 'alphabetic';
++	g.fillStyle = '#fff';
++	var text = String.fromCodePoint(c), origin = side / 2 | 0, d, x, y, a, left = side, right = -1, top = side, bottom = -1;
++	g.fillText(text, origin - (side / 4 | 0), origin);
++	d = g.getImageData(0, 0, side, side).data;
++	for (y = 0; y < side; y++) {
++		for (x = 0; x < side; x++) {
++			a = d[(y * side + x) * 4 + 3];
++			HEAPU8[pixels + y * side + x] = a;
++			if (a > 24) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
++		}
++	}
++	[left, top, right, bottom, Math.ceil(g.measureText(text).width)].forEach(function(v, i) { HEAP32[(box >> 2) + i] = v; });
++});
++
++static const GlyphID BROWSER_GLYPH = 1U << 29; ///< Glyphs drawn by the browser, together with their character.
++
++struct BrowserGlyph {
++	std::unique_ptr<std::byte[]> data;
++	uint width = 0;
++};
++
++static EnumIndexArray<std::unordered_map<GlyphID, BrowserGlyph>, FontSize, FontSize::End> _browser_glyphs{};
++
++static const BrowserGlyph &GetBrowserGlyph(FontSize fs, GlyphID key)
++{
++	auto found = _browser_glyphs[fs].find(key);
++	if (found != std::end(_browser_glyphs[fs])) return found->second;
++
++	const int px = std::clamp(UnScaleByZoom(FontCache::GetDefaultFontHeight(fs) * ZOOM_BASE, _font_zoom), 5, 120);
++	const int ascender = UnScaleByZoom(FontCache::DEFAULT_FONT_ASCENDER[fs] * ZOOM_BASE, _font_zoom);
++	const int side = px * 4;
++	std::vector<uint8_t> pixels(static_cast<size_t>(side) * side);
++	std::array<int, 5> box{};
++	em_draw_glyph(key & 0x1FFFFF, to_underlying(fs), px, side, pixels.data(), box.data());
++	const auto [left, top, right, bottom, advance] = box;
++	const bool empty = right < left;
++
++	SpriteLoader::SpriteCollection collection;
++	SpriteLoader::Sprite &sprite = collection[ZoomLevel::Min];
++	const uint shadow = fs == FontSize::Normal ? std::max(1, UnScaleByZoom(ZOOM_BASE, _font_zoom)) : 0; // as in the sprite font
++	const uint w = empty ? 1 : right - left + 1, h = empty ? 1 : bottom - top + 1;
++	sprite.width = w + shadow;
++	sprite.height = h + shadow;
++	sprite.AllocateData(ZoomLevel::Min, static_cast<size_t>(sprite.width) * sprite.height);
++	sprite.colours = SpriteComponent::Palette;
++	const bool aa = BlitterFactory::GetCurrentBlitter()->GetScreenDepth() == 32;
++	if (aa) sprite.colours.Set(SpriteComponent::Alpha);
++	sprite.x_offs = empty ? 0 : left - (side / 2 - side / 4);
++	sprite.y_offs = empty ? 0 : ascender + top - side / 2;
++	auto put = [&](uint dx, uint8_t colour) {
++		for (uint y = 0; y < h && !empty; y++) {
++			for (uint x = 0; x < w; x++) {
++				const uint8_t a = pixels[static_cast<size_t>(top + y) * side + left + x];
++				if (a <= 24 || (a < 128 && (!aa || colour == 2))) continue;
++				auto &p = sprite.data[(y + dx) * sprite.width + x + dx];
++				p.m = colour;
++				p.a = aa && colour == 1 ? a : 0xFF;
++			}
++		}
++	};
++	if (shadow != 0) put(shadow, 2);
++	put(0, 1);
++
++	UniquePtrSpriteAllocator allocator;
++	BlitterFactory::GetCurrentBlitter()->Encode(SpriteType::Font, collection, allocator);
++	return _browser_glyphs[fs].insert_or_assign(key, BrowserGlyph{std::move(allocator.data), static_cast<uint>(std::max(advance, 0))}).first->second;
++}
++#endif /* __EMSCRIPTEN__ */
++
+ static const int ASCII_LETTERSTART = 32; ///< First printable ASCII letter.
+ 
+ /**
+@@ -124,12 +212,18 @@ SpriteFontCache::SpriteFontCache(FontSize fs) : FontCache(fs)
+ void SpriteFontCache::ClearFontCache()
+ {
+ 	Layouter::ResetFontCache(this->fs);
++#ifdef __EMSCRIPTEN__
++	_browser_glyphs[this->fs].clear();
++#endif
+ 	this->height = ScaleGUITrad(FontCache::GetDefaultFontHeight(this->fs));
+ 	this->ascender = (this->height - ScaleFontTrad(FontCache::GetDefaultFontHeight(this->fs))) / 2;
+ }
+ 
+ const Sprite *SpriteFontCache::GetGlyph(GlyphID key)
+ {
++#ifdef __EMSCRIPTEN__
++	if ((key & BROWSER_GLYPH) != 0) return reinterpret_cast<const Sprite *>(GetBrowserGlyph(this->fs, key).data.get());
++#endif
+ 	SpriteID sprite = static_cast<SpriteID>(key & ~SPRITE_GLYPH);
+ 	if (sprite == 0) sprite = GetUnicodeGlyph(this->fs, '?');
+ 	return GetSprite(sprite, SpriteType::Font);
+@@ -137,6 +231,9 @@ const Sprite *SpriteFontCache::GetGlyph(GlyphID key)
+ 
+ uint SpriteFontCache::GetGlyphWidth(GlyphID key)
+ {
++#ifdef __EMSCRIPTEN__
++	if ((key & BROWSER_GLYPH) != 0) return GetBrowserGlyph(this->fs, key).width;
++#endif
+ 	SpriteID sprite = static_cast<SpriteID>(key & ~SPRITE_GLYPH);
+ 	if (sprite == 0) sprite = GetUnicodeGlyph(this->fs, '?');
+ 	return SpriteExists(sprite) ? GetSprite(sprite, SpriteType::Font)->width + ScaleFontTrad(this->fs != FontSize::Normal ? 1 : 0) : 0;
+@@ -146,6 +243,9 @@ GlyphID SpriteFontCache::MapCharToGlyph(char32_t key, [[maybe_unused]] bool allo
+ {
+ 	assert(IsPrintable(key));
+ 	SpriteID sprite = GetUnicodeGlyph(this->fs, key);
++#ifdef __EMSCRIPTEN__
++	if (sprite == 0 && key >= 0xA0 && (key < 0xE000 || key >= 0xF900)) return SPRITE_GLYPH | BROWSER_GLYPH | key;
++#endif
+ 	if (sprite == 0) return 0;
+ 	return SPRITE_GLYPH | sprite;
+ }
+diff --git a/src/network/network.cpp b/src/network/network.cpp
+index 3c7fa3d..d47cf04 100644
+--- a/src/network/network.cpp
++++ b/src/network/network.cpp
+@@ -42,6 +42,9 @@
+ 
+ #include "table/strings.h"
+ 
++#include "../map_func.h"
++#include "../viewport_func.h"
++
+ #include "../safeguards.h"
+ 
+ #ifdef DEBUG_DUMP_COMMANDS
+@@ -1355,5 +1358,12 @@ void CDECL em_openttd_add_server(const char *connection_string)
  	NetworkAddServer(connection_string, false, true);
  }
  

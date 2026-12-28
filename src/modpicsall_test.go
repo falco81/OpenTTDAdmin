@@ -21,7 +21,7 @@ func TestMissingPictures(t *testing.T) {
 	for _, x := range []struct {
 		o    pictureOptions
 		want string
-	}{{pictureOptions{3, false}, "C"}, {pictureOptions{0, false}, "CA"}, {pictureOptions{0, true}, "DCA"}} {
+	}{{pictureOptions{Limit: 3, Again: false}, "C"}, {pictureOptions{Limit: 0, Again: false}, "CA"}, {pictureOptions{Limit: 0, Again: true}, "DCA"}} {
 		got := ""
 		for _, c := range missingPictures(list, pictureFiles(), x.o) {
 			got += c.Name

@@ -81,6 +81,10 @@ type modResult struct {
 	Mods     []gameMod                 `json:"mods"`
 	Uses     map[string]map[string]int `json:"uses"`
 	Pictures int                       `json:"pictures"`
+	AI       []*scriptInfo             `json:"ai"`
+	GS       []*scriptInfo             `json:"gs"`
+	Scripts  *runningScripts           `json:"scripts"`
+	Map      *mapInfo                  `json:"map"`
 }
 
 type modJob struct {
@@ -154,6 +158,11 @@ func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult,
 	res, err := runModTool(ctx, cfg, dir, "8bpp-optimized", job, env...)
 	if res != nil {
 		for _, f := range res.Files {
+			if r, err := filepath.Rel(dir, f.Path); err == nil && filepath.IsLocal(r) {
+				f.Path = filepath.Join(cfg.OpenTTDDir, r)
+			}
+		}
+		for _, f := range append(slices.Clone(res.AI), res.GS...) {
 			if r, err := filepath.Rel(dir, f.Path); err == nil && filepath.IsLocal(r) {
 				f.Path = filepath.Join(cfg.OpenTTDDir, r)
 			}
@@ -495,18 +504,21 @@ func (m *mods) try(ctx context.Context, list []gameMod) (*modResult, error) {
 	return m.tool(ctx, "new", "OPENTTD_MOD_LIST="+p, "OPENTTD_MOD_CLIMATE="+climate)
 }
 
-// prepareNew gives the game server the mods for the map that it is about to make. The server reads
+// prepareNew gives the game server the mods and scripts for the map that it is about to make. The server reads
 // its configuration file again only then, so everything it has in memory is written there first.
 func (m *mods) prepareNew(ctx context.Context) error {
 	list, chosen, err := m.wanted()
-	if err != nil || !chosen {
+	scripts := m.srv.addons.next()
+	if err != nil || !chosen && !scripts.Chosen {
 		return err
 	}
-	if list, err = m.known(ctx, list, true); err != nil {
-		return err
+	if chosen {
+		if list, err = m.known(ctx, list, true); err != nil {
+			return err
+		}
 	}
 	g := m.srv.game
-	for _, c := range []string{"rescan_newgrf", "saveconfig"} {
+	for _, c := range []string{"rescan_newgrf", "rescan_ai", "rescan_game", "saveconfig"} {
 		if _, err := g.rcon(ctx, c); err != nil {
 			return err
 		}
@@ -520,7 +532,13 @@ func (m *mods) prepareNew(ctx context.Context) error {
 	if i, err := os.Stat(p); err == nil {
 		mode = i.Mode().Perm()
 	}
-	if err := writeFile(p, bytes.NewReader(withMods(b, list))); err != nil {
+	if chosen {
+		b = withMods(b, list)
+	}
+	if scripts.Chosen {
+		b = scripts.write(b)
+	}
+	if err := writeFile(p, bytes.NewReader(b)); err != nil {
 		return err
 	}
 	os.Chmod(p, mode)

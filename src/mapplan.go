@@ -361,7 +361,12 @@ func (r *rules) planMap(ctx context.Context, g *gameRules, s Snapshot, now time.
 }
 
 func (r *rules) replaceMap(ctx context.Context, rule ruleState, life mapLife, date string, now time.Time) (string, error) {
-	if rule.From != "" { // the running game goes on when there is nothing to start from
+	from, err := (*addonFile)(nil), error(nil)
+	if mapSource.MatchString(rule.From) {
+		if from, err = r.srv.addons.sourceFile(ctx, rule.From); err != nil {
+			return "", err
+		}
+	} else if rule.From != "" { // the running game goes on when there is nothing to start from
 		if p, ok := r.srv.savePath(rule.From, false); !ok || waitComplete(ctx, p) != nil {
 			return "", fmt.Errorf("%s is missing or damaged", rule.From)
 		}
@@ -375,8 +380,9 @@ func (r *rules) replaceMap(ctx context.Context, rule ruleState, life mapLife, da
 	if err := r.saveLife(next); err != nil {
 		return "", err
 	}
-	var err error
-	if rule.From != "" {
+	if from != nil {
+		err = r.srv.addons.playMap(ctx, from, nil)
+	} else if rule.From != "" {
 		err = r.srv.startFrom(ctx, rule.From)
 	} else {
 		err = r.srv.newMap(ctx)
@@ -392,6 +398,10 @@ func (s *server) noMapSave(g *gameRules) bool {
 	name := g.Rules[mapRule].From
 	if name == "" {
 		return false
+	}
+	if mapSource.MatchString(name) {
+		_, err := s.addons.sourceFile(context.Background(), name)
+		return err != nil
 	}
 	p, ok := s.savePath(name, false)
 	if ok {

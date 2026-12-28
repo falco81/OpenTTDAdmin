@@ -9,12 +9,13 @@ const modsWorking = () => !!(S.mods && S.mods.job && !['done', 'failed'].include
 const sameMods = (a, b) => JSON.stringify(a.map((m) => [modKey(m), m.params])) === JSON.stringify(b.map((m) => [modKey(m), m.params]));
 
 async function loadMods() {
+  S.addKind = S.addKind || 'newgrf';
   S.mods = await api('mods');
   S.modTab = S.modTab || 'files';
   S.modDraft = S.modDraft || {};
   S.modFilter = S.modFilter || {kind: 'known', region: '', by: '', old: false};
-  if (S.update) { S.update.mods.found = S.mods.found; refreshTop(); }
-  if (S.modTab === 'run') await loadRunningMods();
+  if (S.update) { S.update.mods.found = S.mods.found && S.addons ? {...S.mods.found, addons: S.addons.found} : S.mods.found; refreshTop(); }
+  if (isAddon()) await loadAddons(); else if (S.modTab === 'run') await loadRunningMods();
 }
 /** Reads mods of the running game with their settings. It saves the game, so it is done only when needed. */
 async function loadRunningMods() {
@@ -24,15 +25,16 @@ async function loadRunningMods() {
     delete S.modDraft.run;
   }
 }
-const catQuery = () => { const c = S.modFilter; return `q=${encodeURIComponent(S.drafts.modSearch || '')}&kind=${c.kind}&region=${encodeURIComponent(c.region)}&by=${c.by}${c.old ? '&old=1' : ''}`; };
+const catQuery = () => { const c = S.modFilter; return `type=${S.addKind}&q=${encodeURIComponent(S.drafts.modSearch || '')}&kind=${c.kind}&region=${encodeURIComponent(c.region)}&by=${c.by}${c.old ? '&old=1' : ''}`; };
 async function findMods(from, again) {
   const q = catQuery(), r = await api(`mods/catalogue?${q}&from=${from}${again ? '&again=1' : ''}`);
   if (q !== catQuery()) return;
+  if (!r.total && S.modFilter.kind === 'known') { S.modFilter.kind = ''; return findMods(0); }
   S.modCat = from ? {...r, items: S.modCat.items.concat(r.items)} : r;
 }
 async function openModTab(tab) {
   S.modTab = tab; drawView();
-  if (tab !== 'catalogue') await loadMods();
+  if (tab !== 'catalogue') await (isAddon() ? loadAddons() : loadMods());
   if (tab === 'catalogue' && !S.modCat) { try { await findMods(0); } catch (e) { S.modCat = {error: e.message, items: []}; } }
   if (S.view === 'mods' && S.modTab === tab) drawView();
 }
@@ -170,7 +172,8 @@ async function wantPicture(key, force) {
 /** A picture of what is in the mod, or an icon of its category until there is one. */
 function modPicture(x, large) {
   const key = modKey(x), wait = !x.picture && (x.auto !== false || large);
-  const box = h('div', {class: 'mod-pic k-' + (x.kind || 'other') + (large ? ' large' : ''), 'data-mod': key}, x.picture === 'yes' ? h('img', {src: `api/mods/picture?key=${encodeURIComponent(key)}${large ? '&large=1' : ''}`, alt: '', loading: 'lazy'}) : modKindIcon(x.kind), wait ? h('span', {class: 'pic-wait'}, t('mod_pic_wait')) : x.picture === 'none' ? h('span', {class: 'pic-wait'}, t('mod_pic_none')) : null);
+  if (x.type === 'ai' || x.type === 'gs') return scriptCover(x, large);
+  const box = h('div', {class: 'mod-pic k-' + (x.kind || 'other') + (large ? ' large' : ''), 'data-mod': key}, x.picture === 'yes' ? h('img', {src: `api/mods/picture?key=${encodeURIComponent(key)}${large ? '&large=1' : ''}`, alt: '', loading: 'lazy'}) : modKindIcon(x.kind), wait ? h('span', {class: 'pic-wait'}, t('mod_pic_wait')) : x.picture === 'none' ? h('span', {class: 'pic-wait'}, t(isMapKind(x.type) ? 'add_pic_none' : 'mod_pic_none')) : null);
   box.modInfo = x; box.modLarge = large;
   if (!x.picture && large) wantPicture(key, true); else if (wait && pictureWatch) pictureWatch.observe(box);
   return box;
@@ -206,22 +209,22 @@ const installMod = (x) => act(async () => {
   await api('mods', {action: 'download', ids: [x.content], use: {new: update || !!r.new, run: !!r.run, replace: update}});
   await loadMods(); drawView();
 });
-const modAction = (x, cls = 'small') => (x.state === 'have' ? button(t('mod_manage'), act(() => openModTab('files')), cls) : button(t(x.state === 'update' ? 'mod_update' : 'mod_install'), installMod(x), cls + ' go', {disabled: S.mods.busy}));
+const modAction = (x, cls = 'small') => (x.state === 'have' ? button(t('mod_manage'), act(() => openModTab('files')), cls) : button(t(x.state === 'update' ? 'mod_update' : 'mod_install'), (isAddon(x.type) ? installAddon : installMod)(x), cls + ' go', {disabled: S.mods.busy}));
 async function modDetail(x) {
   const d = h('dialog', {class: 'wide mod-detail', 'aria-label': x.name});
   const close = () => d.close();
-  d.append(h('form', {method: 'dialog'}, h('div', {class: 'row nowrap'}, h('h2', {class: 'grow'}, x.name), h('button', {class: 'icon', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: close}, icon('close'))),
-    modPicture(x, true),
-    h('div', {class: 'row'}, h('span', {class: 'tag'}, t('mk_' + (x.kind || 'other'))), modTraits(x), (x.regions || []).map((r) => h('span', {class: 'tag'}, regionName(r))), stateTag(x), x.old ? h('span', {class: 'tag bad'}, t('mod_old')) : null),
-    h('div', {class: 'soft'}, `${t('mod_version', x.version)} · ${size(x.size)} · ${x.id}`),
-    x.text ? h('div', {class: 'mod-text'}, x.text) : null, modLink(x.url),
-    h('div', {class: 'row'}, h('button', {class: 'btn', type: 'button', onclick: close}, t('close')), x.content ? h('span', {onclick: (e) => { if (e.target.closest('button')) close(); }}, modAction(x, '')) : null)));
+  d.append(h('form', {method: 'dialog'},
+    h('div', {class: 'detail-head'}, modPicture(x, true), h('button', {class: 'icon detail-close', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: close}, icon('close'))),
+    h('div', {class: 'detail-title'}, h('h2', {}, x.name), h('div', {class: 'soft'}, [t('mod_version', x.version), size(x.size), x.id].join(' · ')),
+      h('div', {class: 'detail-tags'}, h('span', {class: 'tag'}, kindLabel(x)), modTraits(x), (x.regions || []).map((r) => h('span', {class: 'tag'}, regionName(r))), stateTag(x), x.old ? h('span', {class: 'tag bad'}, t('mod_old')) : null)),
+    addonFacts(x), authorText(x),
+    h('div', {class: 'row detail-foot'}, h('button', {class: 'btn', type: 'button', onclick: close}, t('close')), x.content ? h('span', {onclick: (e) => { if (e.target.closest('button')) close(); }}, modAction(x, '')) : null)));
   document.body.append(d);
   d.onclose = () => d.remove();
   d.showModal();
 }
 function modCard(x) {
-  return h('li', {class: 'mod-card'}, h('button', {type: 'button', class: 'mod-open', 'data-focus': 'mod' + modKey(x), onclick: () => modDetail(x), 'aria-label': `${x.name} – ${t('mod_about')}`}, modPicture(x), h('b', {}, x.name), h('span', {class: 'soft hint'}, `${t('mk_' + x.kind)}${x.regions && x.regions.length ? ' · ' + x.regions.slice(0, 2).map(regionName).join(', ') : ''}`), h('span', {class: 'mod-brief'}, x.text.split('\n').find((l) => /\p{L}{2}/u.test(l)) || '')),
+  return h('li', {class: 'mod-card'}, h('button', {type: 'button', class: 'mod-open', 'data-focus': 'mod' + modKey(x), onclick: () => modDetail(x), 'aria-label': `${x.name} – ${t('mod_about')}`}, modPicture(x), h('b', {}, x.name), h('span', {class: 'soft hint'}, `${kindLabel(x)}${x.regions && x.regions.length ? ' · ' + x.regions.slice(0, 2).map(regionName).join(', ') : ''}`), h('span', {class: 'mod-brief'}, briefText(x))),
     h('div', {class: 'row nowrap mod-foot'}, h('span', {class: 'soft hint grow'}, size(x.size)), x.old ? h('span', {class: 'tag bad'}, t('mod_old')) : null, stateTag(x), modAction(x)));
 }
 /* ---- pictures of the whole catalogue ---- */
@@ -240,12 +243,14 @@ function picturesPanel() {
   const head = h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('pic_title')), busy ? button(t('pic_stop'), act(async () => { await api('mods/pictures', {action: 'stop'}); await loadPictures(); drawView(); }), '', {'data-focus': 'pic-stop'}) : null);
   if (!p) return h('section', {class: 'sheet'}, head, h('div', {class: 'empty'}, t('loading')));
   if (p.error) return h('section', {class: 'sheet'}, head, h('div', {class: 'pad'}, h('div', {class: 'note bad'}, p.error)));
-  const o = p.options, list = o.again ? p.again : p.missing, now = list.find((x) => x.limit === o.limit) || list[0];
+  const o = p.options, parts = o.what.map((k) => p.parts[k]), sum = (key) => parts.reduce((n, x) => n + x[key], 0), sums = parts.map((x) => (o.again ? x.again : x.missing));
+  const list = (p.parts.newgrf.missing).map((x, i) => ({limit: x.limit, count: sums.reduce((n, s) => n + s[i].count, 0), bytes: sums.reduce((n, s) => n + s[i].bytes, 0)})), now = list.find((x) => x.limit === o.limit) || list[0];
   const save = (change) => act(async () => { Object.assign(o, change); await api('mods/pictures', {action: 'options', ...o}); drawView(); })();
   const last = !run || busy ? null : h('div', {class: run.state === 'failed' ? 'note bad' : 'soft hint'}, `${t('pic_' + run.state)} ${when(run.end)}${run.auto ? ', ' + t('pic_auto') : ''}. ${picturesCount(run)}`, run.error ? h('div', {}, errorText(run)) : null);
   return h('section', {class: 'sheet'}, head, h('div', {class: 'pad stack', style: {gap: '14px'}},
-    h('div', {}, busy ? null : h('b', {}, t('pic_have', num(p.drawn), num(p.all))), p.none && !busy ? h('span', {class: 'soft'}, ' · ' + t('pic_none', num(p.none))) : null, h('div', {class: 'soft hint'}, t('pic_help'))),
+    h('div', {}, busy ? null : h('b', {}, t('pic_have', num(sum('drawn')), num(sum('all')))), sum('none') && !busy ? h('span', {class: 'soft'}, ' · ' + t('pic_none', num(sum('none')))) : null, h('div', {class: 'soft hint'}, t('pic_help'))),
     busy ? picturesProgress(run) : [
+      h('fieldset', {class: 'field pic-what'}, h('legend', {}, t('pic_what')), ADD_KINDS.filter((k) => p.parts[k]).map((k) => [k, p.parts[k]]).map(([k, x]) => h('label', {class: 'pic-kind'}, h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: o.what.includes(k), 'data-focus': 'pic-' + k, onchange: (e) => { const w = Object.keys(p.parts).filter((y) => (y === k ? e.target.checked : o.what.includes(y))); if (w.length) save({what: w}); else e.target.checked = true; }}), h('span')), modKindIcon(ADD_ICONS[k]), h('span', {class: 'grow'}, h('b', {}, t('add_' + k)), h('span', {class: 'soft hint block'}, t('pic_part', num(x.drawn), num(x.all))))))),
       h('div', {class: 'row pic-options'}, h('label', {class: 'field'}, t('pic_limit'), h('select', {'data-focus': 'pic-limit', onchange: (e) => save({limit: +e.target.value})}, list.map((x) => h('option', {value: String(x.limit), selected: x.limit === o.limit}, `${x.limit ? t('pic_up_to', x.limit) : t('pic_any')} – ${t('pic_missing', num(x.count), size(x.bytes))}`)))),
         button(t('pic_start'), act(async () => { await api('mods/pictures', {action: 'start', ...o}); await loadPictures(); drawView(); }), 'go', {disabled: !now.count, 'data-focus': 'pic-start'})),
       h('label', {class: 'row', style: {justifyContent: 'flex-start', flexWrap: 'nowrap'}}, h('input', {type: 'checkbox', checked: o.again, 'data-focus': 'pic-again', onchange: (e) => save({again: e.target.checked})}), t('pic_again')),
@@ -276,15 +281,15 @@ function cataloguePage() {
   const input = draft('modSearch', {type: 'search', id: 'mod-search', placeholder: t('mod_search'), 'aria-label': t('mod_search'), autocomplete: 'off', oninput: later});
   if (!c) return [modLoadBar(), h('section', {class: 'sheet'}, h('div', {class: 'empty'}, t('loading')))];
   if (c.error) return [modLoadBar(), h('section', {class: 'sheet'}, h('div', {class: 'pad stack', style: {gap: '12px'}}, h('div', {class: 'note bad'}, c.error), h('div', {}, button(t('mod_again'), act(async () => { S.modCat = null; await openModTab('catalogue'); })))))];
-  const kinds = ['known', '', ...MOD_KINDS].filter((k) => k === f.kind || !k || c.kinds[k]);
+  const kinds = [...(isMapKind(S.addKind) ? [] : ['known']), '', ...kindsOf(S.addKind)].filter((k) => k === f.kind || !k || c.kinds[k]);
   const regions = Object.entries(c.regions).map(([r, n]) => [r, regionName(r), n]).sort((a, b) => a[1].localeCompare(b[1], locale()));
   if (f.region && !c.regions[f.region]) regions.unshift([f.region, regionName(f.region), 0]);
   return [modLoadBar(), h('div', {class: 'set mod-cat'},
     h('div', {class: 'stack side', style: {gap: '12px'}}, h('form', {onsubmit: again}, input),
-      h('div', {class: 'cats mod-kinds'}, kinds.map((k) => h('button', {type: 'button', 'aria-pressed': String(k === f.kind), 'data-focus': 'kind-' + k, onclick: () => { $('main').scrollTop = 0; set({kind: k}); }}, modKindIcon(k || 'all'), h('span', {class: 'grow'}, t('mk_' + (k || 'all'))), h('span', {class: 'soft hint'}, num(c.kinds[k || 'all'] || 0)))))),
+      h('div', {class: 'cats mod-kinds'}, kinds.map((k) => h('button', {type: 'button', 'aria-pressed': String(k === f.kind), 'data-focus': 'kind-' + k, onclick: () => { $('main').scrollTop = 0; set({kind: k}); }}, modKindIcon(k || 'all'), h('span', {class: 'grow'}, !k && isAddon() ? t('add_all') : kindLabel({type: S.addKind, kind: k || 'all'})), h('span', {class: 'soft hint'}, num(c.kinds[k || 'all'] || 0)))))),
     h('div', {class: 'stack', style: {gap: '14px'}},
-      h('div', {class: 'row mod-bar'}, h('div', {class: 'grow'}, h('b', {}, t('mod_found_n', num(c.total))), h('div', {class: 'soft hint'}, t('mod_only_for', c.version))),
-        h('select', {'aria-label': t('mod_region'), 'data-focus': 'mod-region', onchange: (e) => set({region: e.target.value})}, h('option', {value: ''}, t('mod_region_all')), regions.map(([r, name, n]) => h('option', {value: r, selected: r === f.region}, `${name} (${n})`))),
+      h('div', {class: 'row mod-bar'}, h('div', {class: 'grow'}, h('b', {}, t(isAddon() ? 'add_found_n' : 'mod_found_n', num(c.total))), h('div', {class: 'soft hint'}, t(isAddon() ? 'add_only_for' : 'mod_only_for', c.version))),
+        S.addKind === 'ai' || S.addKind === 'gs' ? null : h('select', {'aria-label': t('mod_region'), 'data-focus': 'mod-region', onchange: (e) => set({region: e.target.value})}, h('option', {value: ''}, t('mod_region_all')), regions.map(([r, name, n]) => h('option', {value: r, selected: r === f.region}, `${name} (${n})`))),
         h('select', {'aria-label': t('mod_sort'), 'data-focus': 'mod-sort', onchange: (e) => set({by: e.target.value})}, ['', 'name', 'size'].map((k) => h('option', {value: k, selected: k === f.by}, t('mod_by_' + (k || 'best'))))),
         h('label', {class: 'row nowrap'}, h('input', {type: 'checkbox', checked: f.old, 'data-focus': 'mod-old', onchange: (e) => set({old: e.target.checked})}), t('mod_show_old'))),
       c.items.length ? h('ul', {class: 'mod-cards'}, c.items.map(modCard)) : h('div', {class: 'sheet empty'}, t('mod_not_found')),
@@ -336,10 +341,10 @@ function filesPage() {
       h('div', {class: 'grow'}, h('div', {class: 'row'}, h('b', {}, f.name), h('span', {class: 'soft'}, t('mod_version', f.version))),
         h('div', {class: 'row'}, run ? h('span', {class: 'tag good'}, t('mod_runs')) : null, f.official === false ? h('span', {class: 'tag warn', title: t('mod_foreign_help')}, t('mod_foreign')) : null, newest(f) ? null : h('span', {class: 'tag'}, t('mod_older')), unfit.includes(f.id) ? h('span', {class: 'tag bad', title: t('mod_unfit_help', found.for)}, t('mod_unfit', found.for)) : null, f.bad ? h('span', {class: 'tag bad'}, t('mod_bad')) : null),
         h('div', {class: 'soft hint'}, `${f.id} · ${size(f.size)}`), wrong ? wrong.map((p) => h('div', {class: 'bad-text'}, p)) : null),
-      f.bad ? null : h('div', {class: 'mod-uses'},
+      h('div', {class: 'mod-uses'}, f.bad ? null : [
         line(f, 'new', !!next, next, (on) => switchNew(f, on), () => editMod(next, (p) => act(() => saveNext(S.mods.next.map((m) => (modKey(m) === modKey(f) ? {...m, params: p} : m))))()), S.mods.busy || !!S.modDraft.new),
-        line(f, 'run', run, null, (on) => switchRunning(f, on), () => switchRunning(f, true, true), S.mods.busy || !S.game.connected || !S.mods.sameVersion)),
-      h('div', {class: 'row nowrap'}, u ? button(t('mod_update_to', u.version), installMod({...u, state: 'update'}), 'small go', {disabled: S.mods.busy}) : null,
+        line(f, 'run', run, null, (on) => switchRunning(f, on), () => switchRunning(f, true, true), S.mods.busy || !S.game.connected || !S.mods.sameVersion)], u ? button(t('mod_update_to', u.version), installMod({...u, state: 'update'}), 'small go', {disabled: S.mods.busy}) : null),
+      h('div', {class: 'mod-last'},
         f.removable ? h('button', {class: 'btn small icon', type: 'button', title: run ? t('mod_runs_stop') : t('delete'), 'aria-label': `${t('delete')}: ${f.name}`, disabled: S.mods.busy || run, onclick: remove(f, !!next)}, icon('trash')) : null));
   };
   return [modLoadBar(), h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('mod_tab_files')), updates.length ? button(t('mod_update_all'), updateAll, 'go', {disabled: S.mods.busy}) : null, S.mods.files.length ? button(t('upd_check'), check, '', {disabled: S.mods.busy, 'data-focus': 'mods-check'}) : null, button(t('mod_upload'), send, '', {disabled: S.mods.busy})),
@@ -351,8 +356,9 @@ PAGES.mods = () => {
   const head = header(t('mods'));
   watchPictures();
   if (!S.mods) return [head, h('div', {class: 'soft'}, t('loading'))];
-  return [head, h('div', {class: 'tabs-row'}, segment(S.modTab, MOD_TABS.map((x) => [x, t('mod_tab_' + x)]), (v) => act(() => openModTab(v))())),
-    h('div', {class: 'stack'}, S.modTab !== 'run' && modsWorking() ? modProgress(S.mods.job) : null, {new: newModsPage, run: runModsPage, files: filesPage, catalogue: cataloguePage}[S.modTab]())];
+  const tabs = MOD_TABS.filter((x) => !isMapKind(S.addKind) || !['new', 'run'].includes(x));
+  return [head, kindSwitch(), h('div', {class: 'tabs-row'}, segment(S.modTab, tabs.map((x) => [x, t('mod_tab_' + x)]), (v) => act(() => openModTab(v))())),
+    h('div', {class: 'stack'}, S.modTab !== 'run' && modsWorking() ? modProgress(S.mods.job) : null, (isAddon() ? {new: newAddonsPage, run: runAddonsPage, files: addonFilesPage, catalogue: cataloguePage} : {new: newModsPage, run: runModsPage, files: filesPage, catalogue: cataloguePage})[S.modTab]())];
 };
 EVENTS.mods = () => {
   if (S.view !== 'mods') return;
@@ -364,6 +370,6 @@ EVENTS.mods = () => {
 };
 EVENTS.modpicture = (d) => {
   if (!d || S.view !== 'mods') return;
-  for (const x of [...(S.mods ? S.mods.files : []), ...((S.modCat && S.modCat.items) || [])]) if (modKey(x) === d.key) x.picture = d.state;
+  for (const x of [...(S.mods ? S.mods.files : []), ...(S.addons ? S.addons.files : []), ...((S.modCat && S.modCat.items) || [])]) if (modKey(x) === d.key) x.picture = d.state;
   document.querySelectorAll(`[data-mod="${CSS.escape(d.key)}"]`).forEach((e) => e.replaceWith(modPicture(e.modInfo, e.modLarge)));
 };

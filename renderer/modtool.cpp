@@ -4,9 +4,22 @@
  * GNU General Public License as published by the Free Software Foundation, version 2.
  */
 
-/** @file modtool.cpp Describes NewGRF files and tries, reads and changes the ones of a game for OpenTTDAdmin. */
+/** @file modtool.cpp Describes NewGRF files, reads scripts and scenarios, and tries and changes mods of a game for OpenTTDAdmin. */
 
 #include "stdafx.h"
+#include "ai/ai.hpp"
+#include "ai/ai_config.hpp"
+#include "ai/ai_info.hpp"
+#include "game/game.hpp"
+#include "game/game_config.hpp"
+#include "game/game_info.hpp"
+#include "company_base.h"
+#include "clear_map.h"
+#include "industry_map.h"
+#include "tile_map.h"
+#include "tree_map.h"
+#include "water_map.h"
+#include "timer/timer_game_calendar.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"
 #include "fileio_func.h"
@@ -461,6 +474,87 @@ static std::vector<Drawable> FindDrawables(const GRFConfig &c)
 	Finish({{"pictures", 0}});
 }
 
+/* ---- scripts ---- */
+
+/** Everything the page needs to offer a script and its settings. */
+static json DescribeScripts(const ScriptInfoList &list)
+{
+	json out = json::array();
+	for (const auto &[_, info] : list) {
+		json settings = json::array();
+		for (const ScriptConfigItem &i : *info->GetConfigList()) {
+			json labels = json::array();
+			for (const auto &[v, text] : i.labels) labels.push_back({v, Clean(text)});
+			settings.push_back({{"name", Clean(i.name)}, {"text", Clean(i.description)}, {"min", i.min_value}, {"max", i.max_value}, {"def", i.default_value}, {"step", std::max(1, i.step_size)},
+				{"bool", i.flags.Test(ScriptConfigFlag::Boolean)}, {"dev", i.flags.Test(ScriptConfigFlag::Developer)}, {"values", labels}});
+		}
+		out.push_back({{"name", Clean(info->GetName())}, {"short", Clean(info->GetShortName())}, {"number", info->GetVersion()}, {"author", Clean(info->GetAuthor())}, {"text", Clean(info->GetDescription())},
+			{"date", Clean(info->GetDate())}, {"url", Clean(info->GetURL())}, {"path", info->GetTarFile().empty() ? info->GetMainScript() : info->GetTarFile()}, {"settings", settings}});
+	}
+	return out;
+}
+
+static json OneScript(const ScriptConfig &c)
+{
+	if (!c.HasScript()) return nullptr;
+	return {{"name", Clean(c.GetName())}, {"number", c.GetVersion()}, {"settings", Clean(c.SettingsToString())}};
+}
+
+/** Scripts of the loaded game. */
+static json RunningScripts()
+{
+	json ais = json::object();
+	for (const Company *c : Company::Iterate()) {
+		if (c->is_ai) ais[fmt::format("{}", c->index.base() + 1)] = OneScript(*AIConfig::GetConfig(c->index, AIConfig::ScriptSettingSource::ForceCurrentGame));
+	}
+	return {{"ai", ais}, {"gs", OneScript(*GameConfig::GetConfig(GameConfig::ScriptSettingSource::ForceCurrentGame))}};
+}
+
+/* ---- maps of scenarios ---- */
+
+static uint32_t TileColour(TileIndex t)
+{
+	int light = 0; // the sun shines from the top left corner of the picture
+	const uint x = TileX(t), y = TileY(t);
+	if (x + 1 < Map::SizeX() && y > 0) light = static_cast<int>(TileHeight(t)) - static_cast<int>(TileHeight(TileXY(x + 1, y - 1)));
+	int r = 0, g = 0, b = 0;
+	auto set = [&](int cr, int cg, int cb) { r = cr; g = cg; b = cb; };
+	const int h = TileHeight(t);
+	auto land = [&]() {
+		if (_settings_game.game_creation.landscape == LandscapeType::Tropic && GetTropicZone(t) == TropicZone::Desert) { set(206, 178, 112); return; }
+		if (_settings_game.game_creation.landscape == LandscapeType::Arctic && h > _settings_game.game_creation.snow_line_height) { set(232, 238, 242); return; }
+		set(std::min(98 + h * 5, 176), std::min(142 + h * 2, 168), std::min(70 + h * 3, 128));
+	};
+	switch (GetTileType(t)) {
+		case TileType::Void: set(20, 30, 40); light = 0; break;
+		case TileType::Water: if (IsWater(t)) { set(52, 98, 158); light = 0; } else { set(120, 140, 150); } break;
+		case TileType::Trees: land(); r = r * 11 / 20; g = g * 15 / 20; b = b * 11 / 20; break;
+		case TileType::House: set(196, 72, 56); break;
+		case TileType::Industry: set(222, 172, 40); break;
+		case TileType::Railway: set(70, 70, 74); break;
+		case TileType::Road: set(116, 112, 108); break;
+		case TileType::Station: set(170, 90, 190); break;
+		default: land(); break;
+	}
+	light = std::clamp(light, -2, 2) * 16;
+	auto one = [&](int v) { return static_cast<uint32_t>(std::clamp(v + light, 0, 255)); };
+	return 0xFF000000U | one(r) << 16 | one(g) << 8 | one(b);
+}
+
+/** Draw a loaded map from above and describe it. */
+[[noreturn]] static void Overview(const std::string &path)
+{
+	const uint step = std::max(1U, std::max(Map::SizeX(), Map::SizeY()) / 1024);
+	const uint w = Map::SizeX() / step, h = Map::SizeY() / step;
+	std::vector<uint32_t> buf(static_cast<size_t>(w) * h);
+	for (uint y = 0; y < h; y++) {
+		for (uint x = 0; x < w; x++) buf[static_cast<size_t>(y) * w + (w - 1 - x)] = TileColour(TileXY(x * step, y * step));
+	}
+	if (!WritePng(path, buf, w, h)) Fail("save");
+	Finish({{"pictures", 1}, {"mods", List(_grfconfig)}, {"map", {{"x", Map::SizeX()}, {"y", Map::SizeY()}, {"year", TimerGameCalendar::year.base()}, {"climate", to_underlying(_settings_game.game_creation.landscape)},
+		{"towns", Town::GetNumItems()}, {"industries", Industry::GetNumItems()}, {"companies", Company::GetNumItems()}}}});
+}
+
 void RunModTool(const std::string &job)
 {
 	auto arg = [](const char *name) { const char *v = getenv(name); return v == nullptr ? "" : v; };
@@ -470,11 +564,17 @@ void RunModTool(const std::string &job)
 		for (const auto &c : _all_grfs) j.push_back(Describe(*c));
 		Finish({{"files", j}});
 	}
+	if (job == "scripts") Finish({{"ai", DescribeScripts(*AI::GetUniqueInfoList())}, {"gs", DescribeScripts(*Game::GetUniqueInfoList())}});
 	LoadFromConfig(); // the game does it only after the video driver has started
 	const char *save = arg("OPENTTD_MOD_SAVE");
 	if (job == "read") {
 		LoadGame(save);
-		Finish({{"mods", List(_grfconfig)}, {"uses", Uses()}});
+		Finish({{"mods", List(_grfconfig)}, {"uses", Uses()}, {"scripts", RunningScripts()}});
+	}
+	if (job == "overview") { // a scenario is drawn even if some of its mods are missing
+		_game_mode = GameMode::Normal;
+		if (SaveOrLoad(save, SaveLoadOperation::Load, DetailedFileType::GameFile, Subdirectory::None, false) != SaveLoadResult::Ok) Fail("load");
+		Overview(arg("OPENTTD_MOD_OUT"));
 	}
 	if (job == "preview") Preview(arg("OPENTTD_MOD_OUT"), arg("OPENTTD_MOD_LIST"), arg("OPENTTD_MOD_RAW")[0] != 0);
 	if (job == "new") {

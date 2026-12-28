@@ -63,7 +63,7 @@ function nextMapSheet() {
   return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('nm_title')), r.from ? null : button(t(open ? 'nm_hide' : 'nm_show'), () => { S.nextMap = !open; drawView(); }, 'small', {'data-focus': 'nm-show', 'aria-expanded': String(open)})),
     h('div', {class: 'pad stack', style: {gap: '8px'}}, S.rules.map ? h('div', {class: 'note bad'}, t('gr_map_at', when(S.rules.map))) : null,
       life ? h('div', {class: 'soft hint'}, t('nm_life', new Date(life.date).toLocaleDateString(LANG === 'cs' ? 'cs-CZ' : 'en-GB', {timeZone: 'UTC'}), when(life.began))) : null,
-      h('div', {}, r.from ? t('nm_starts_save', r.from.replace(/\.sav$/i, '')) : t('nm_starts_random')),
+      h('div', {}, r.from ? t('nm_starts_save', fromName(r.from)) : t('nm_starts_random')),
       r.from ? null : h('div', {class: 'row'}, button(t('nm_all'), () => { S.target = 'next'; go('settings'); }, 'small'), button(t('nm_mods'), () => go('mods'), 'small'))),
     open && !r.from ? (list.length ? list.map((e) => safeOption(e, 'next')) : h('div', {class: 'empty'}, t(S.game.connected ? 'working' : 'offline_help'))) : null);
 }
@@ -76,6 +76,8 @@ async function changeRule(r) {
   const v = {number: r.number, words: r.words || '', text: r.text || '', forget: r.forget || 0, window: r.window || 0, within: r.within || 0, length: r.length || 0, counts: r.counts, options: {...r.options}, save: r.save || '', from: r.from || '', server: r.server || ''}, box = h('div', {class: 'stack', style: {gap: '18px'}});
   const days = (list, key) => h('select', {onchange: (e) => { v[key] = +e.target.value; }}, list.map((n) => h('option', {value: n, selected: n === v[key]}, n < 0 ? t('gr_forever') : t('gr_forget_days', n))));
   const saves = r.key === 'new_map' ? (await api('saves')).filter((s) => !s.auto && s.name !== 'before-load.sav').map((s) => s.name) : [];
+  if (r.key === 'new_map') await loadAddons();
+  const maps = r.key === 'new_map' ? S.addons.files.filter((f) => isMapKind(f.type)).map((f) => `${f.type}:${f.id}`) : [];
   let wrong = '';
   const field = (label, control, help) => h('label', {class: 'field'}, h('b', {}, label), control, help ? h('span', {class: 'soft hint'}, help) : null);
   for (;;) {
@@ -83,7 +85,7 @@ async function changeRule(r) {
       TEXT['grx_' + r.key] ? h('p', {class: 'soft'}, t('grx_' + r.key)) : null,
       r.unit ? field(t(TEXT['grl_' + r.key] ? 'grl_' + r.key : r.bans ? 'gr_strikes' : r.key === 'bad_words' || r.key === 'team_names' ? 'gr_warnings' : r.windows ? 'gr_changes' : 'gr_unit_' + r.unit), h('input', {type: 'number', required: true, min: String(r.limits[1]), max: String(r.limits[2]), value: String(v.number), oninput: (e) => { v.number = +e.target.value; }})) : null,
       ...(r.options ? optionFields(r, v, field) : []),
-      r.key === 'new_map' ? field(t('nm_from'), h('select', {onchange: (e) => { v.from = e.target.value; }}, h('option', {value: ''}, t('nm_random')), [...new Set([...(v.from ? [v.from] : []), ...saves])].map((n) => h('option', {value: n, selected: n === v.from}, t('nm_save', n.replace(/\.sav$/i, ''))))), t('nm_from_help')) : null,
+      r.key === 'new_map' ? field(t('nm_from'), h('select', {onchange: (e) => { v.from = e.target.value; }}, h('option', {value: ''}, t('nm_random')), [...new Set([...(v.from ? [v.from] : []), ...saves, ...maps])].map((n) => h('option', {value: n, selected: n === v.from}, isMapFrom(n) ? fromName(n) : t('nm_save', fromName(n))))), t('nm_from_help')) : null,
       r.key === 'new_map' ? field(t('nm_backup'), h('input', {type: 'text', maxlength: '60', placeholder: 'before-new-map', value: v.save, oninput: (e) => { v.save = e.target.value.trim(); }}), t('nm_backup_help')) : null,
       r.key === 'new_map' ? serverNameField(v) : null,
       r.bans ? h('fieldset', {class: 'field offences'}, h('legend', {}, h('b', {}, t('gr_counts'))), h('div', {class: 'offence-list'}, OFFENCES.map((k) => h('label', {}, h('span', {class: 'grow'}, t('grn_' + k)), isOn(k) ? null : h('span', {class: 'tag'}, t('gr_rule_off')), h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: v.counts.includes(k), onchange: (e) => { v.counts = OFFENCES.filter((x) => (x === k ? e.target.checked : v.counts.includes(x))); }}), h('span'))))), h('span', {class: 'soft hint'}, t('gr_counts_help'))) : null,

@@ -28,6 +28,7 @@ type found struct {
 	Releases []Release     `json:"releases,omitempty"`
 	Games    []GameRelease `json:"games,omitempty"`
 	Mods     []modUpdate   `json:"mods,omitempty"`
+	Addons   []modUpdate   `json:"addons,omitempty"`
 	Unfit    []string      `json:"unfit,omitempty"`
 	For      string        `json:"for,omitempty"` // version of the game that mods were checked for
 	Auto     bool          `json:"auto"`
@@ -101,6 +102,13 @@ func (s *server) lastCheck(ctx context.Context, kind string) *found {
 				files != nil && !slices.ContainsFunc(files, func(x *modFile) bool { return x.ID == u.ID })
 		})
 	}
+	if len(f.Addons) > 0 {
+		files := s.addons.records()
+		f.Addons = slices.DeleteFunc(f.Addons, func(u modUpdate) bool {
+			ours := func(x *addonFile) bool { return x.Type == u.Type && x.ID == u.ID }
+			return !slices.ContainsFunc(files, ours) || slices.ContainsFunc(files, func(x *addonFile) bool { return ours(x) && x.MD5 == u.MD5 })
+		})
+	}
 	if len(f.Games) > 0 {
 		have, list := s.installed.get(ctx, s.cfg), f.Games
 		f.Games = nil
@@ -121,7 +129,7 @@ func (f *found) versions() (out []string) {
 		for _, g := range f.Games {
 			out = append(out, g.Version)
 		}
-		for _, m := range f.Mods {
+		for _, m := range append(slices.Clone(f.Mods), f.Addons...) {
 			out = append(out, m.Name+" "+m.Version)
 		}
 	}
@@ -133,7 +141,10 @@ func (s *server) check(ctx context.Context, kind string, auto bool) (*found, err
 	f := &found{Time: time.Now().UTC(), Auto: auto}
 	var err error
 	if kind == "mods" {
-		if f.Mods, f.Unfit, f.For, err = s.mods.checkMods(ctx); err != nil {
+		if f.Mods, f.Unfit, f.For, err = s.mods.checkMods(ctx); err == nil {
+			f.Addons, err = s.addons.updates(ctx)
+		}
+		if err != nil {
 			var d detailError
 			if errors.As(err, &d) {
 				err = &updateError{d.code, d.detail}
@@ -160,7 +171,7 @@ func (s *server) check(ctx context.Context, kind string, auto bool) (*found, err
 			return nil, err
 		}
 		if old := s.lastCheck(ctx, kind); old != nil { // keep what is already known
-			f.Releases, f.Games, f.Mods, f.Unfit = old.Releases, old.Games, old.Mods, old.Unfit
+			f.Releases, f.Games, f.Mods, f.Addons, f.Unfit = old.Releases, old.Games, old.Mods, old.Addons, old.Unfit
 		}
 		f.Error, f.Detail = u.code, u.detail
 	}

@@ -48,8 +48,8 @@ func TestCheckTar(t *testing.T) {
 	for name, ok := range map[string]bool{"set/a.grf": true, "../a.grf": false, "/etc/a.grf": false, "set/readme.txt": false} {
 		p := filepath.Join(t.TempDir(), "x.tar")
 		os.WriteFile(p, tarOf(name, tar.TypeReg), 0600)
-		if (checkTar(p) == nil) != ok {
-			t.Error(name, checkTar(p))
+		if (checkTar(p, []string{".grf"}) == nil) != ok {
+			t.Error(name, checkTar(p, []string{".grf"}))
 		}
 	}
 	for in, out := range map[string]string{"../../x": "_.._x", "Set-1.2": "Set-1.2", "a/b\\c": "a_b_c"} {
@@ -105,7 +105,7 @@ func TestCatalogue(t *testing.T) {
 		}
 	}()
 	ctx := context.Background()
-	list, err := listContent(ctx, "16.0")
+	list, err := listContent(ctx, contentNewGRF, "16.0")
 	if err != nil || len(list) != 1 {
 		t.Fatal(list, err)
 	}

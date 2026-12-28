@@ -158,6 +158,9 @@ func (p *pictures) draw(key string) error {
 	if err := os.Mkdir(grf, 0700); err != nil {
 		return err
 	}
+	if found, err := p.drawMap(ctx, dir, key); found {
+		return err
+	}
 	m := &p.srv.mods
 	files, err := m.scan(ctx)
 	if err != nil {
@@ -181,9 +184,11 @@ func (p *pictures) draw(key string) error {
 		if err := roomFor(item.Size); err != nil {
 			return err
 		}
-		if _, err := fetchContent(ctx, item, grf); err != nil {
+		from, err := fetchContent(ctx, item, grf)
+		if err != nil {
 			return err
 		}
+		keepReadme(key, from)
 	}
 	id, sum, _ := strings.Cut(key, "|")
 	b, _ := json.Marshal([]gameMod{{ID: id, MD5: sum, Params: []uint32{}}})

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.22.0 (2026-12-28)
+
+* Mods and add-ons: the catalogue now has computer players, game scripts, scenarios and height maps too. They are installed
+  with everything they need, have forms for their settings and are used in the running game or in new maps
+* Computer players start and stop in the running game without disconnecting anybody
+* Scenarios and height maps have pictures, start with one click and can be the next map of the rule New map by itself
+* Details of every mod and add-on: the description of the author, the readme from the package and the settings
+* Checks for updates and drawing of pictures cover all kinds, also by a plan
+* Installed mods: switches and buttons are in the same columns
+* Live game: names in Cyrillic, Greek, Chinese, Japanese, Korean and other alphabets are shown instead of question marks
+
 ## 1.21.0 (2026-12-26)
 
 * Live game: an admin panel over the game with every page of the interface and a first page of quick actions. Open it

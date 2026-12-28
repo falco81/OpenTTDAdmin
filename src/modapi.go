@@ -170,7 +170,7 @@ func (m *mods) list(ctx context.Context, again bool) ([]*catalogueItem, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	list, err := listContent(ctx, v)
+	list, err := listContent(ctx, contentNewGRF, v)
 	if err != nil {
 		if len(have) > 0 && !again {
 			return have, nil
@@ -200,16 +200,14 @@ func (m *mods) download(ids []uint32, use modUse) {
 		m.srv.hub.broadcast("mods", nil)
 	}
 	var got, needs []gameMod // what was asked for and what it needs
+	var scripts []*catalogueItem
 	err := func() error {
-		dir := m.dirs()[1]
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return err
-		}
 		files, err := m.scan(ctx)
 		if err != nil {
 			return err
 		}
-		seen, todo := map[uint32]bool{}, []*catalogueItem{}
+		a := &m.srv.addons
+		seen, todo, all := map[uint32]bool{}, []*catalogueItem{}, map[uint32]*catalogueItem{}
 		for next := ids; len(next) > 0; {
 			items, err := contentInfo(ctx, next)
 			if err != nil {
@@ -223,7 +221,18 @@ func (m *mods) download(ids []uint32, use modUse) {
 				if seen[i.Content] {
 					continue
 				}
-				seen[i.Content] = true
+				seen[i.Content], all[i.Content] = true, i
+				if i.kind != contentNewGRF {
+					if kindNumber(i.kind) == nil {
+						continue // graphics and sounds of players
+					}
+					if slices.Contains(ids, i.Content) {
+						scripts = append(scripts, i)
+					}
+					if !a.has(i) {
+						todo = append(todo, i)
+					}
+				}
 				if i.kind == contentNewGRF {
 					g := gameMod{ID: i.ID, MD5: i.MD5, Name: i.Name}
 					if slices.Contains(ids, i.Content) {
@@ -247,7 +256,31 @@ func (m *mods) download(ids []uint32, use modUse) {
 		}
 		for n, i := range todo {
 			state(func(l *modLoad) { l.Name, l.Done, l.Whole = i.Name, n, len(todo) })
-			if _, err := fetchContent(ctx, i, dir); err != nil {
+			dir := a.dir(kindNumber(i.kind))
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				return err
+			}
+			p, err := fetchContent(ctx, i, dir)
+			if err != nil {
+				return err
+			}
+			if i.kind != contentNewGRF {
+				keys := []string{}
+				for _, n := range i.Needs {
+					if x := all[n]; x != nil {
+						keys = append(keys, x.key())
+					}
+				}
+				if err := a.add(i, p, keys); err != nil {
+					return err
+				}
+			}
+		}
+		if len(scripts) > 0 {
+			a.tidy()
+			a.rescan(ctx, "ai")
+			a.rescan(ctx, "gs")
+			if err := a.useNew(ctx, scripts, use); err != nil {
 				return err
 			}
 		}
@@ -255,7 +288,7 @@ func (m *mods) download(ids []uint32, use modUse) {
 		if _, err = m.scan(ctx); err != nil {
 			return err
 		}
-		if use.New {
+		if use.New && len(got) > 0 {
 			list, _, err := m.wanted()
 			if err != nil {
 				return err
@@ -279,7 +312,7 @@ func (m *mods) download(ids []uint32, use modUse) {
 	}
 	var run []gameMod
 	change := false
-	if err == nil && use.Run {
+	if err == nil && use.Run && len(got) > 0 {
 		var now *modResult
 		if now, err = m.current(ctx); err == nil {
 			run, change = useMods(now.Mods, got, needs, use.Replace)
@@ -547,7 +580,7 @@ func (m *mods) store(ctx context.Context, name string, body io.Reader) (int, err
 	case ".grf":
 		err = put(tmp.Name(), name)
 	case ".tar":
-		if err = checkTar(tmp.Name()); err == nil {
+		if err = checkTar(tmp.Name(), []string{".grf"}); err == nil {
 			to := filepath.Join(dir, name)
 			if _, e := os.Stat(to); e == nil {
 				return 0, detailError{"mods_exists", name}

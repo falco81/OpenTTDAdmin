@@ -31,6 +31,10 @@ var wellKnown = strings.Fields(`F1250009 43411223 9787EAFE 414E0201 44440A01 4F4
 
 // sortOut fills in what the page needs to know about an item.
 func (c *catalogueItem) sortOut() {
+	if k := kindNumber(c.kind); k != nil && k.nr != contentNewGRF {
+		c.sortAddon()
+		return
+	}
 	c.Kind = "other"
 	for _, t := range c.Tags {
 		if k := modKinds[t]; k != "" {
@@ -112,6 +116,11 @@ func (q *catalogueQuery) pick(list []*catalogueItem) (out []*catalogueItem, kind
 
 func (s *server) getModCatalogue(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	q := r.URL.Query()
+	cq := catalogueQuery{Words: strings.Fields(strings.ToLower(q.Get("q"))), Kind: q.Get("kind"), Region: q.Get("region"), By: q.Get("by"), Old: q.Get("old") == "1"}
+	if kind := q.Get("type"); kind != "" && kind != "newgrf" {
+		s.getAddonCatalogue(w, r, kind, &cq)
+		return
+	}
 	list, err := s.mods.list(r.Context(), q.Get("again") == "1")
 	if err != nil {
 		modFail(w, err)
@@ -122,7 +131,6 @@ func (s *server) getModCatalogue(w http.ResponseWriter, r *http.Request, _ *Admi
 		modFail(w, err)
 		return
 	}
-	cq := catalogueQuery{Words: strings.Fields(strings.ToLower(q.Get("q"))), Kind: q.Get("kind"), Region: q.Get("region"), By: q.Get("by"), Old: q.Get("old") == "1"}
 	items, kinds, regions := cq.pick(list)
 	from, _ := strconv.Atoi(q.Get("from"))
 	from = max(0, min(from, len(items)))
@@ -161,6 +169,7 @@ type modUpdate struct {
 	Version string `json:"version"`
 	Content uint32 `json:"content"`
 	Size    uint32 `json:"size"`
+	Type    string `json:"type,omitempty"` // of an add-on that is not a mod
 }
 
 // unfitMods are IDs of mods from the catalogue that it does not offer for this version of the game.
@@ -185,7 +194,7 @@ func modUpdates(list []*catalogueItem, files []*modFile, official map[string]boo
 			}
 		}
 		if ours && !here {
-			out = append(out, modUpdate{c.ID, c.MD5, c.Name, c.Version, c.Content, c.Size})
+			out = append(out, modUpdate{ID: c.ID, MD5: c.MD5, Name: c.Name, Version: c.Version, Content: c.Content, Size: c.Size})
 		}
 	}
 	return out
@@ -281,7 +290,7 @@ func (s *server) getModCompat(w http.ResponseWriter, r *http.Request, _ *Admin) 
 	known, err := knownContent(ctx, files)
 	var list []*catalogueItem
 	if err == nil {
-		list, err = listContent(ctx, v)
+		list, err = listContent(ctx, contentNewGRF, v)
 	}
 	if err != nil {
 		modFail(w, detailError{"mods_catalogue", err.Error()})

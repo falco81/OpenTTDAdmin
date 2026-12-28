@@ -21,6 +21,7 @@ Web administration for an OpenTTD dedicated server, with the real game running l
 * **Chat** with players in both directions, with history
 * **Game settings**: more than 300 settings with descriptions, for the running game and for new maps
 * **Mods**: catalogue of OpenTTD, own files, order and settings, for new maps and as an experiment for the running game
+* **Add-ons**: computer players, game scripts, scenarios and height maps from the same catalogue, with their settings
 * **Saved games**: save, load, upload, download, delete, new map
 * **Backups** of everything, locked with a password, to other servers or a folder, by a schedule, with restore
 * **Console**, record of administrator actions, server log, administrator accounts
@@ -293,6 +294,25 @@ draw all missing ones at once, also regularly by a plan. Each mod is downloaded 
 
 New versions of mods are found with **Check for updates**, or regularly by the plan on the page Updates. An update keeps
 the settings of the mod. The old file stays on the server, because older saved games may need it.
+
+The details of every item have the description and the readme that its author has written. A readme is inside the package, so
+a package up to 3 MB is downloaded for it when somebody opens the readme, a larger one after a click.
+
+### Computer players, game scripts, scenarios and height maps
+
+The same page installs them with the libraries and mods that they need. The switch at the top changes the kind.
+
+* **Computer players** found their own companies. Start and stop them at any time, nobody is disconnected. The page
+  New maps lists those that begin in every new map, in which order and how many minutes apart.
+* **Game scripts** set goals or change the economy. A map runs only one. OpenTTDAdmin has its own for editing the map and
+  for messages in newspapers and windows, so these do not work with another script. A change in the running game saves it
+  and loads it again.
+* **Scenarios** are finished maps. Starting one ends the running game, which is saved first as `before-load`.
+* **Height maps** are pictures from which the game makes a landscape. The size of the map, its rotation and the highest
+  mountain are chosen at the start.
+
+The rule New map by itself on the page Server rules can start from a scenario or a height map too. Pictures, checks for
+updates and their plans cover all kinds.
 
 Every player needs the same mods. The game offers to download the ones from the catalogue when connecting. Other files
 have to be given to the players in another way, and they are marked. The live game on the web gets all of them from the server.
