@@ -13,6 +13,9 @@ OpenTTD is licensed under the GPL, version 2. Its source is at
 
 ## Building
 
+The server can do this by itself, see *Live game and map for another version* in the main README and `src/clientbuild.go`.
+By hand:
+
 The client version must be exactly the version of the game server.
 
 1. Get the OpenTTD source of that version and copy `pre.js` and `shell.html` over

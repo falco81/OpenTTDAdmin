@@ -98,6 +98,9 @@ Commands:
                      back up the game server and upgrade it to an official OpenTTD release,
                      or install it if there is none yet
                      (as the user of the game server, used by the web interface)
+  client-build VERSION
+                     compile the live game and the map renderer for a version of OpenTTD
+                     (as the user of the game server, used by the web interface)
   restore FILE [--yes] [--only app|game] [--password-file FILE]
                      show what is in a backup, with --yes put it back (as root)
   migrate            create or update the database tables
@@ -119,6 +122,25 @@ Commands:
 			var db *store
 			if db, err = openStore(ctx, cfg.DB); err == nil {
 				err = runGameUpdate(ctx, cfg, db, flag.Arg(1))
+			}
+		}
+	case "build-tools":
+		if err = buildTools(ctx); ctx.Err() != nil {
+			err = nil // it was stopped
+		}
+	case "client-build":
+		var cfg *Config
+		if cfg, err = loadConfig(*cfgPath); err != nil {
+			break
+		}
+		switch flag.Arg(1) {
+		case "--begin": // the parts of the service, before and after the build
+			err = beginClientBuild(cfg, clientHome, flag.Arg(2))
+		case "--end":
+			endClientBuild(clientHome, flag.Arg(2), os.Getenv("SERVICE_RESULT"))
+		default:
+			if err = runClientBuild(ctx, cfg, clientHome, clientSource, flag.Arg(1)); ctx.Err() != nil {
+				err = nil
 			}
 		}
 	case "restore":
@@ -176,7 +198,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
 	hub := newHub()
-	s := &server{quit: quit, cfg: cfg, db: db, hub: hub, limit: newThrottle(), gameUpdates: updates{game: true}}
+	s := &server{quit: quit, cfg: cfg, db: db, hub: hub, limit: newThrottle(), gameUpdates: updates{game: true}, clientBuilds: updates{client: true}}
 	s.maps.srv = s
 	s.backups = backups{srv: s, dir: backupState}
 	s.mods.srv, s.pictures.srv, s.addons.srv = s, s, s

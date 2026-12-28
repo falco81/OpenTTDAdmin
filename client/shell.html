@@ -90,11 +90,14 @@ var Module = {
     }
     patch('private.cfg', 0, {network: {client_name: '"' + name + '"', participate_survey: 'no', use_relay_service: 'never'}});
     patch('openttd.cfg', 0, {
-      misc: {graphicsset: 'OpenGFX', language: '"english.lng"'},
+      misc: {graphicsset: 'OpenGFX', language: '"english.lng"', gui_scale: 100},
       gui: {autosave_interval: 0, autosave_on_network_disconnect: 'false', window_soft_limit: 20},
       network: {no_http_content_downloads: 'true'},
       version: {version_string: '16.0', ini_version: 8}
     });
+    // The automatic size depends on the moment at which the compiler's SDL learns the size of the page.
+    var cfg = dir + '/openttd.cfg', had = FS.readFile(cfg, {encoding: 'utf8'});
+    FS.writeFile(cfg, had.replace(/^gui_scale\s*=\s*-1\s*$/m, 'gui_scale = 100'));
   },
   onBootstrap: function () {}, onBootstrapFailed: function () { stop(texts.crash, 'Base graphics are missing', true); },
   onBootstrapReload: function () {}, onWarningFs: function () {},

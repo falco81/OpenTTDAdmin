@@ -4,6 +4,7 @@ const UPDATE_STEPS = {
   app: [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'upd_verify'], ['install', 'upd_install_step'], ['restart', 'upd_restart']],
   game: [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'gup_verify'], ['backup', 'gup_backup'], ['install', 'gup_install'], ['restart', 'gup_restart']]
 };
+const BUILD_STEPS = [['tools', 'cb_tools'], ['source', 'cb_source'], ['compiler', 'cb_compiler'], ['map', 'cb_map'], ['live', 'cb_live'], ['test', 'cb_test']];
 const INSTALL_STEPS = [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'gup_verify'], ['install', 'gin_files'], ['restart', 'gin_start']];
 const firstTime = (kind, j) => kind === 'game' && !j.from; // the first installation has no version before it
 const PRODUCT = {app: 'OpenTTDAdmin', game: 'gup_server'};
@@ -12,6 +13,7 @@ const modUpdatesFound = () => { const f = S.update && S.update.mods.found; retur
 const updateRunning = (kind) => !!(S.update && productOf(kind).job && UPDATE_STEPS[kind].some(([s]) => s === productOf(kind).job.state));
 const foundIn = (p) => (p.found && (p.found.releases || p.found.games)) || [];
 const updatesFound = () => (S.update ? foundIn(S.update).length + foundIn(S.update.game).length : 0);
+const buildRunning = () => !!(S.update && S.update.client.job && !['done', 'failed'].includes(S.update.client.job.state));
 let updateTimer = null;
 async function loadUpdate() {
   S.update = await api('update');
@@ -21,16 +23,16 @@ async function loadUpdate() {
 /** Follows a running update. The web service restarts during its own one, so missing answers are expected. */
 function watchUpdate() {
   clearTimeout(updateTimer);
-  if (!updateRunning('app') && !updateRunning('game')) return;
+  if (!updateRunning('app') && !updateRunning('game') && !buildRunning()) return;
   updateTimer = setTimeout(async () => {
-    const state = () => ['app', 'game'].map((k) => (productOf(k).job || {}).state).join(), before = state();
+    const state = () => ['app', 'game', 'client'].map((k) => ((k === 'client' ? S.update.client : productOf(k)).job || {}).state).join(), before = state();
     try { S.update = await api('update'); } catch (e) { if (S.update.job && S.update.job.state === 'install') S.update.job.state = 'restart'; }
     if (!S.me) return;
     if (S.update.version !== S.me.version) { location.reload(); return; }
     if (state() !== before) {
       if (!updateRunning('game')) loadBackups().catch(() => {}); // an upgrade makes a backup too
       refreshTop(); if (S.view === 'updates') drawView();
-    }
+    } else drawBuild();
     watchUpdate();
   }, 1500);
 }
@@ -51,7 +53,7 @@ async function modsForUpgrade(version) {
 async function installUpdate(kind, version) {
   const game = kind === 'game', g = S.update.game;
   const mods = game ? await modsForUpgrade(version) : null;
-  const help = game ? h('div', {class: 'stack', style: {gap: '10px'}}, h('span', {}, t('gup_ask_help')), mods, h('b', {}, t('gup_players', version)), version === g.client ? null : h('b', {}, t('gup_client', g.client))) : t('upd_ask_help');
+  const help = game ? h('div', {class: 'stack', style: {gap: '10px'}}, h('span', {}, t('gup_ask_help')), mods, h('b', {}, t('gup_players', version)), clientReady(version) ? null : h('b', {}, t('gup_client', S.update.client.version))) : t('upd_ask_help');
   if (!await ask({title: t(game ? 'gup_ask' : 'upd_ask', version), help, ok: t('upd_install', version)})) return;
   await api('update', {action: 'install', kind, version});
   await loadView();
@@ -61,7 +63,7 @@ function updateSteps(kind, j) {
   const first = firstTime(kind, j), steps = first ? INSTALL_STEPS : UPDATE_STEPS[kind], at = steps.findIndex(([s]) => s === j.state);
   return h('div', {class: 'pad progress'},
     h('div', {class: 'row', role: 'status'}, h('b', {class: 'grow'}, t(first ? 'gin_running' : 'upd_running', j.version)), h('span', {class: 'soft'}, t('upd_step', at + 1, steps.length, t(steps[at][1])))),
-    h('ol', {class: 'steps', style: {gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))`}}, steps.map(([, label], i) => h('li', {class: i < at ? 'done' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null}, h('span', {class: 'dot', 'aria-hidden': 'true'}, i < at ? icon('check') : String(i + 1)), h('span', {}, t(label))))),
+    h('ol', {class: 'steps'}, steps.map(([, label], i) => h('li', {class: i < at ? 'done' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null}, h('span', {class: 'dot', 'aria-hidden': 'true'}, i < at ? icon('check') : String(i + 1)), h('span', {}, t(label))))),
     h('div', {class: 'soft hint'}, t(first ? 'gin_wait' : kind === 'game' ? 'gup_wait' : 'upd_wait')));
 }
 function updateJob(kind, j) {
@@ -105,10 +107,51 @@ function product(kind) {
     updateRunning(kind) ? null : h('div', {class: 'pad stack', style: {gap: '6px'}}, state, f ? h('div', {class: 'soft hint'}, t(f.auto ? 'upd_checked_auto' : 'upd_checked', when(f.time))) : null),
     updateRunning(kind) ? null : list.map((r, i) => h('div', {class: 'pad stack', style: {gap: '10px', borderTop: '1px solid var(--line)'}},
       h('div', {class: 'row'}, h('b', {}, r.version), h('span', {class: 'soft grow'}, `${new Date(r.date).toLocaleDateString(locale(), {dateStyle: 'medium'})} · ${bytes(r.size)}`), button(t('upd_install', r.version), act(() => installUpdate(kind, r.version)), i ? '' : 'go', {disabled: busy || (game && !S.game.connected), 'data-focus': `install-${kind}-${i}`})),
-      game && r.version !== p.client ? h('div', {class: 'note'}, t('gup_client', p.client)) : null,
+      game && !clientReady(r.version) ? h('div', {class: 'note'}, t('gup_client', S.update.client.version)) : null,
       game && !S.game.connected ? h('div', {class: 'soft'}, errorText({error: 'gup_offline'})) : null,
       r.notes ? h('div', {class: 'notes', lang: 'en', tabindex: '0'}, r.notes) : null)),
     game ? h('div', {class: 'pad soft hint', style: {borderTop: '1px solid var(--line)'}}, t('gup_about', p.backups)) : null);
+}
+/* ---- the live game and the map, compiled on this server for another version of OpenTTD ---- */
+const clientReady = (v) => S.update.client.targets.some((x) => x.version === v && x.ready);
+async function buildClient(v) {
+  const c = S.update.client;
+  if (!await ask({title: t('cb_ask', v), help: h('div', {class: 'stack', style: {gap: '10px'}}, h('span', {}, t('cb_ask_help', `${num(c.disk / 2 ** 30)} GB`)), h('span', {}, t('cb_ask_time'))), ok: t('cb_build', v)})) return;
+  await api('update', {action: 'install', kind: 'client', version: v});
+  await loadUpdate(); drawView();
+}
+function buildProgress(j) {
+  const at = Math.max(0, BUILD_STEPS.findIndex(([s]) => s === j.state)), part = j.percent || 0;
+  return h('div', {class: 'pad progress', id: 'build-progress'},
+    h('div', {class: 'stack', style: {gap: '8px'}},
+      h('div', {class: 'row', role: 'status'}, h('b', {class: 'grow'}, t('cb_running', j.version)), h('span', {class: 'soft'}, t('upd_step', at + 1, BUILD_STEPS.length, t(BUILD_STEPS[at][1])))),
+      h('div', {class: 'row build-bar'}, h('div', {class: 'busy-bar grow', role: 'progressbar', 'aria-label': t('cb_running', j.version), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(part)}, h('i', {style: {width: `${Math.max(2, part)}%`}})), h('b', {}, `${part} %`))),
+    h('ol', {class: 'steps'}, BUILD_STEPS.map(([, label], i) => h('li', {class: i < at ? 'done' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null}, h('span', {class: 'dot', 'aria-hidden': 'true'}, i < at ? icon('check') : String(i + 1)), h('span', {}, t(label))))),
+    h('div', {class: 'row'}, h('span', {class: 'soft hint grow'}, t('cb_wait')), button(t('cb_stop'), act(async () => { await api('update', {action: 'cancel', kind: 'client'}); await loadUpdate(); drawView(); }), '', {'data-focus': 'build-stop'})));
+}
+/** Moves the bar without drawing the page again, so that nothing else on it is disturbed. */
+function drawBuild() {
+  const at = $('build-progress'), j = S.update.client.job;
+  if (!at || !buildRunning()) return;
+  const part = j.percent || 0, bar = at.querySelector('.busy-bar');
+  bar.setAttribute('aria-valuenow', part); bar.firstChild.style.width = `${Math.max(2, part)}%`; bar.nextSibling.textContent = `${part} %`;
+}
+function clientPanel() {
+  const c = S.update.client, j = c.job, running = buildRunning(), busy = running || updateRunning('app') || updateRunning('game');
+  if (!c.targets.length) return null;
+  const failed = !running && j && j.state === 'failed' && c.targets.some((x) => x.version === j.version && !x.ready);
+  const row = (x) => h('div', {class: 'row build-row'},
+    h('span', {class: 'grow stack', style: {gap: '3px'}}, h('span', {class: 'row', style: {gap: '8px'}}, h('b', {}, `OpenTTD ${x.version}`), h('span', {class: 'tag' + (x.ready ? ' good' : ' warn')}, t(x.ready ? 'cb_ready' : 'cb_absent'))),
+      h('span', {class: 'soft hint'}, t(x.outdated ? 'cb_outdated' : x.ready ? (x.next ? 'cb_next_ready' : 'cb_fits') : x.next ? 'cb_next' : 'cb_needed'))),
+    x.ready && !x.outdated ? null : button(t(x.outdated ? 'cb_again' : 'cb_build', x.version), act(() => buildClient(x.version)), x.outdated || x.next ? '' : 'go', {disabled: busy, 'data-focus': 'build-' + x.version}));
+  const tail = failed && j.detail ? h('pre', {class: 'log-tail', tabindex: '0'}, j.detail) : null;
+  if (tail) setTimeout(() => { tail.scrollTop = tail.scrollHeight; });
+  return h('section', {class: 'sheet'},
+    h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('cb_title')), h('span', {class: 'soft'}, t('cb_for')), h('b', {}, c.version)),
+    running ? buildProgress(j) : [
+      failed ? h('div', {class: 'pad'}, h('div', {class: 'note' + (j.error === 'cb_stopped' ? '' : ' bad')}, h('b', {}, `${t('cb_failed', j.version)} · ${when(j.time)}`), h('div', {}, errorText({error: j.error})), tail)) : null,
+      h('div', {class: 'pad stack', style: {gap: '14px'}}, c.targets.map(row))],
+    h('div', {class: 'pad row build-auto'}, h('label', {class: 'row grow'}, h('span', {class: 'switch'}, h('input', {type: 'checkbox', checked: c.auto, 'data-focus': 'build-auto', onchange: act(async (e) => { await api('update', {action: 'auto', kind: 'client', on: e.target.checked}); await loadUpdate(); drawView(); }, 'saved')}), h('span', {})), h('span', {}, h('b', {}, t('cb_auto')), h('div', {class: 'soft hint'}, t('cb_auto_help'))))));
 }
 /** When to look for new versions. Every change is saved at once. */
 function planRow(kind) {
@@ -130,7 +173,7 @@ PAGES.updates = () => {
     h('div', {class: 'soft'}, t('upd_url_help')),
     h('div', {class: 'row'}, h('button', {class: 'btn go', disabled: busy}, t('save')), u.url === u.default ? null : button(t('upd_default'), act(() => saveUpdateUrl(u.default)), '', {disabled: busy})));
   return [header(t('updates')),
-    h('div', {class: 'stack'}, product('app'), S.update.game.missing || updateRunning('game') && firstTime('game', S.update.game.job) ? missingGame() : product('game'),
+    h('div', {class: 'stack'}, product('app'), S.update.game.missing || updateRunning('game') && firstTime('game', S.update.game.job) ? missingGame() : [product('game'), clientPanel()],
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('plan_title'))), h('div', {class: 'pad stack', style: {gap: '12px'}}, h('div', {class: 'soft'}, t('plan_help')), planRow('app'), planRow('game'), planRow('mods'), h('div', {class: 'soft hint'}, t('plan_zone', u.now, u.zone)))),
       picturesPanel(),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('upd_source'))), form))];

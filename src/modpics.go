@@ -200,12 +200,12 @@ func (p *pictures) draw(key string) error {
 	c, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
 	env := []string{"OPENTTD_MOD_LIST=" + list, "OPENTTD_MOD_OUT=" + out}
-	res, err := runModTool(c, p.srv.cfg, dir, "32bpp-optimized", "preview", env...)
+	res, err := runModTool(c, p.srv.cfg, p.srv.client().renderer, dir, "32bpp-optimized", "preview", env...)
 	if err != nil && ctx.Err() == nil { // the mod breaks the game, its pictures can still be taken from the file
 		log.Printf("picture of mod %s: %v", key, err)
 		again, end := context.WithTimeout(ctx, time.Minute)
 		defer end()
-		res, err = runModTool(again, p.srv.cfg, dir, "32bpp-optimized", "preview", append(env, "OPENTTD_MOD_RAW=1")...)
+		res, err = runModTool(again, p.srv.cfg, p.srv.client().renderer, dir, "32bpp-optimized", "preview", append(env, "OPENTTD_MOD_RAW=1")...)
 	}
 	if err != nil || res.Pictures == 0 {
 		if ctx.Err() != nil {

@@ -346,6 +346,7 @@ async function loadView() {
   const v = S.view, need = {
     overview: async () => { S.service = await api('service'); }, companies: loadCompanies, world: loadWorld,
     players: loadPlayers, settings: loadSettings, chat: loadChat,
+    live: async () => { await loadUpdate(); if (S.view === 'live') drawLive(); },
     quick: loadChat, saves: async () => { S.saves = await api('saves'); }, admins: async () => { S.admins = await api('admins'); }, records: loadRecords, updates: async () => { await loadUpdate(); loadPictures().then(() => { if (S.view === 'updates') refreshView(); }); }, backups: loadBackups, status: loadStatus, messages: loadMessages, rules: async () => { await loadRules(); loadSettings().then(() => { if (S.view === 'rules' && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); }, mods: loadMods
   }[v];
   if (!need) return;
@@ -500,7 +501,7 @@ const playBox = (id = 'play-as') => h(id === 'play-as' ? 'label' : 'div', {class
 function drawLiveBar() {
   const bar = $('live-bar'); if (!bar || bar.contains(document.activeElement)) return;
   const me = myClient();
-  bar.replaceChildren(h('h2', {}, t('live')), h('span', {class: 'soft grow'}, t('live_hint')), button([icon('admins'), h('span', {}, t('pn_title'))], togglePanel, 'small with-icon ' + (S.over ? '' : 'go'), {title: 'Alt+Q', 'aria-pressed': String(!!S.over)}), me ? playBox() : '', button(t('live_message'), act(liveMessage), 'small'), button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), toggleFull, 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
+  bar.replaceChildren(h('h2', {}, t('live')), liveOdd() ? h('span', {class: 'grow row live-odd'}, h('span', {}, t('live_odd', S.update.client.version, S.update.game.version)), button(t('live_fix'), () => go('updates'), 'small')) : h('span', {class: 'soft grow'}, t('live_hint')), button([icon('admins'), h('span', {}, t('pn_title'))], togglePanel, 'small with-icon ' + (S.over ? '' : 'go'), {title: 'Alt+Q', 'aria-pressed': String(!!S.over)}), me ? playBox() : '', button(t('live_message'), act(liveMessage), 'small'), button(t('live_reload'), () => { S.live = 'on'; $('live').replaceChildren(); drawLive(); }, 'small'), button(t('fullscreen'), toggleFull, 'small'), button(t('live_close'), () => { S.live = 'off'; $('live').replaceChildren(); drawLive(); }, 'small'));
   if (me) $('play-as').value = String(me.company);
   if (S.over) sizePanel();
 }
@@ -514,7 +515,7 @@ function drawLive() {
     }
     drawLiveBar();
   } else {
-    box.replaceChildren(h('div', {class: 'stage', id: 'stage'}, h('div', {class: 'gate'}, h('h1', {}, t('live_title')), h('p', {}, t(S.game.connected ? 'live_help' : 'e_offline')), button(t('live_start'), () => { S.live = 'on'; drawLive(); }, 'go', {disabled: !S.game.connected}))));
+    box.replaceChildren(h('div', {class: 'stage', id: 'stage'}, h('div', {class: 'gate'}, h('h1', {}, t('live_title')), h('p', {}, t(S.game.connected ? 'live_help' : 'e_offline')), liveOdd() ? h('p', {class: 'live-odd'}, h('span', {}, t('live_odd', S.update.client.version, S.update.game.version)), ' ', button(t('live_fix'), () => go('updates'), 'small')) : '', button(t('live_start'), () => { S.live = 'on'; drawLive(); }, 'go', {disabled: !S.game.connected}))));
   }
 }
 async function takeCompany(id) {
@@ -529,6 +530,8 @@ async function playAs(id) {
   S.playAs = id; toast(t('play_wait'));
   if (S.live !== 'on') { S.live = 'on'; S.joined = false; drawLive(); }
 }
+/** The game in the browser connects only to a server of its own version. */
+function liveOdd() { const u = S.update; return !!(u && u.game.version && u.client.version !== u.game.version); }
 function liveJoined(name) {
   if (S.live !== 'on' || !(name === S.me.name || name.startsWith(S.me.name + '#'))) return;
   S.joined = true;

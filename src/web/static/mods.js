@@ -113,7 +113,7 @@ function newModsPage() {
 function modProgress(j) {
   const at = MOD_STEPS.indexOf(j.state);
   return h('section', {class: 'sheet'}, h('div', {class: 'pad progress'}, h('div', {class: 'row', role: 'status'}, h('b', {class: 'grow'}, t(j.state === 'back' ? 'mod_back' : 'mod_changing')), at < 0 ? null : h('span', {class: 'soft'}, t('upd_step', at + 1, MOD_STEPS.length, t('mod_step_' + j.state)))),
-    at < 0 ? h('div', {class: 'busy-bar'}, h('i', {style: {width: '60%'}})) : h('ol', {class: 'steps', style: {gridTemplateColumns: `repeat(${MOD_STEPS.length}, minmax(0, 1fr))`}}, MOD_STEPS.map((s, i) => h('li', {class: i < at ? 'done' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null}, h('span', {class: 'dot', 'aria-hidden': 'true'}, i < at ? icon('check') : String(i + 1)), h('span', {}, t('mod_step_' + s))))),
+    at < 0 ? h('div', {class: 'busy-bar'}, h('i', {style: {width: '60%'}})) : h('ol', {class: 'steps'}, MOD_STEPS.map((s, i) => h('li', {class: i < at ? 'done' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null}, h('span', {class: 'dot', 'aria-hidden': 'true'}, i < at ? icon('check') : String(i + 1)), h('span', {}, t('mod_step_' + s))))),
     h('div', {class: 'soft hint'}, t('mod_wait'))));
 }
 /** Asks and changes mods of the running game. Returns whether it was started. */

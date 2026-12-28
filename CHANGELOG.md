@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.0 (2026-12-28)
+
+* Updates: the server can build the live game and the map for another version of OpenTTD from its official source, before
+  the upgrade of the game or after it, with a progress bar and a button to stop. It can also start by itself
+* A build has the lowest priority, is tried before it is used, and leaves the current files in place when it fails
+* Live game: the interface always starts at 100 %, change it in the options of the game
+* Live game: a notice when it is made for another version of OpenTTD than the server runs
+* Updates: the steps of an update no longer overlap on a phone and the numbers of the coming ones can be seen
+
 ## 1.22.0 (2026-12-28)
 
 * Mods and add-ons: the catalogue now has computer players, game scripts, scenarios and height maps too. They are installed

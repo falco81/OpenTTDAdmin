@@ -36,7 +36,8 @@ Web administration for an OpenTTD dedicated server, with the real game running l
   OpenTTDAdmin then installs it
 * About 100 MB of free memory plus MariaDB, and about 300 MB more while somebody looks at the map
 
-The live game and the map need exactly the OpenTTD version the package was built for (16.0).
+The live game and the map need exactly the OpenTTD version of the server. The package has them for 16.0, for another
+version the server can build them itself, see below.
 
 ## Installation
 
@@ -131,7 +132,28 @@ failed version are moved to `backup/`, because the old version cannot read them.
 failure is undone when OpenTTDAdmin starts. The last three backups are kept.
 
 All players need the same version as the server. The live game and the map are made for one version of
-OpenTTD too, so the live game works again when OpenTTDAdmin has been updated for the new version.
+OpenTTD too, see the next part.
+
+### Live game and map for another version
+
+The live game and the map are OpenTTD with small changes. A package of OpenTTDAdmin has them for one version. For another
+one press **Build** in the part *Live game and map* of the page Updates, before the upgrade or after it. The server then
+
+1. installs compilers from the repositories of the system (`dnf`, the only step that runs as root, with a fixed list),
+2. downloads the official source of that version and checks it with the checksum of the release,
+3. downloads the version of Emscripten which that source asks for,
+4. applies the changes, compiles the map and the live game, and tries the result.
+
+The new files are used only after the test and only with that version of the game. They are in
+`/var/lib/OpenTTDAdmin/client/VERSION`. A build needs 4 GB of free disk space and 1.5 GB of free memory. The working
+files are deleted at the end, the compilers from the system stay. It runs with the lowest priority, so the game goes first, and
+when memory runs out, the build ends and not the game. The switch *Build by itself* starts it after every upgrade.
+
+The server needs HTTPS access to its package repositories, `cdn.openttd.org`, `github.com` with `codeload.github.com`, and
+`storage.googleapis.com`. A larger release of OpenTTD may change the places that OpenTTDAdmin changes too. The build then says
+so, the current files stay, and an update of OpenTTDAdmin is needed. The log is in
+
+    journalctl -u 'openttdadmin-client-build@*'
 
 To restore a backup by hand, stop the game, unpack the archive in the OpenTTD directory and start the game:
 

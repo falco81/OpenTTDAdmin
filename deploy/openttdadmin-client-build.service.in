@@ -1,0 +1,40 @@
+[Unit]
+Description=Build of the live game and the map for OpenTTD %i
+Documentation=file:///opt/OpenTTDAdmin/README.md
+Wants=network-online.target
+After=network-online.target
+
+# Started by the web interface with the version as the instance name. Only the installation of compilers
+# from the system repositories runs as root, with a fixed list. The rest runs as the user of the game
+# server and can write only to its own directory. It must never slow the game down, and when the server
+# runs out of memory, the build is what ends.
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+SupplementaryGroups=systemd-journal
+UMask=0077
+ExecStartPre=/opt/OpenTTDAdmin/bin/openttdadmin --config /etc/OpenTTDAdmin/config.json client-build --begin %i
+ExecStartPre=+/opt/OpenTTDAdmin/bin/openttdadmin build-tools
+ExecStart=/opt/OpenTTDAdmin/bin/openttdadmin --config /etc/OpenTTDAdmin/config.json client-build %i
+ExecStopPost=/opt/OpenTTDAdmin/bin/openttdadmin --config /etc/OpenTTDAdmin/config.json client-build --end %i
+TimeoutStartSec=6h
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=1
+IOWeight=1
+OOMScoreAdjust=900
+OOMPolicy=stop
+StateDirectory=OpenTTDAdmin/client
+StateDirectoryMode=0700
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

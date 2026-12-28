@@ -34,21 +34,22 @@ type server struct {
 	maps  mapper
 	meta  map[string]settingMeta
 
-	updates     updates
-	gameUpdates updates
-	installed   installedGame
-	open        openCompanies
-	status      status
-	backups     backups
-	messages    messages
-	rules       rules
-	history     history
-	roles       roles
-	badges      badges
-	mods        mods
-	addons      addonStore
-	pictures    pictures
-	quit        func() // ends the service, systemd starts it again
+	updates      updates
+	gameUpdates  updates
+	clientBuilds updates
+	installed    installedGame
+	open         openCompanies
+	status       status
+	backups      backups
+	messages     messages
+	rules        rules
+	history      history
+	roles        roles
+	badges       badges
+	mods         mods
+	addons       addonStore
+	pictures     pictures
+	quit         func() // ends the service, systemd starts it again
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -178,8 +179,17 @@ func (s *server) routes() http.Handler {
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'")
 		// The large client files are stored compressed only.
-		name := path.Base(r.URL.Path)
-		if f, err := os.Open(filepath.Join(s.cfg.WebDir, "game", name+".gz")); err == nil && r.URL.Path == "/game/"+name {
+		name, c := path.Base(r.URL.Path), s.client()
+		// Another version may come from an older build, so the time alone does not say that a file is the same.
+		w.Header().Set("ETag", fmt.Sprintf(`"%s-%d-%s"`, c.Version, c.Time.Unix(), version))
+		if c.Built && (r.URL.Path == "/game/" || r.URL.Path == "/game/index.html") {
+			if b, err := os.ReadFile(filepath.Join(c.game, "index.html")); err == nil {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+				return
+			}
+		}
+		if f, err := os.Open(filepath.Join(c.game, name+".gz")); err == nil && r.URL.Path == "/game/"+name {
 			defer f.Close()
 			if fi, err := f.Stat(); err == nil {
 				w.Header().Set("Content-Encoding", "gzip")

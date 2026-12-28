@@ -155,7 +155,7 @@ func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult,
 	linkContent(cfg, dir, "ai", "game") // scripts keep their data in the saved game
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	res, err := runModTool(ctx, cfg, dir, "8bpp-optimized", job, env...)
+	res, err := runModTool(ctx, cfg, m.srv.client().renderer, dir, "8bpp-optimized", job, env...)
 	if res != nil {
 		for _, f := range res.Files {
 			if r, err := filepath.Rel(dir, f.Path); err == nil && filepath.IsLocal(r) {
@@ -172,11 +172,11 @@ func (m *mods) tool(ctx context.Context, job string, env ...string) (*modResult,
 }
 
 // runModTool starts a separate copy of the game that sees only the mods in dir.
-func runModTool(ctx context.Context, cfg *Config, dir, blitter, job string, env ...string) (*modResult, error) {
+func runModTool(ctx context.Context, cfg *Config, renderer, dir, blitter, job string, env ...string) (*modResult, error) {
 	if err := os.WriteFile(filepath.Join(dir, "openttd.cfg"), []byte("[misc]\ngraphicsset = OpenGFX\nlanguage = english.lng\n[gui]\nautosave_on_exit = false\n"), 0600); err != nil {
 		return nil, err
 	}
-	c := exec.CommandContext(ctx, filepath.Join(cfg.Renderer, "openttd"), "-c", filepath.Join(dir, "openttd.cfg"), "-x", "-X",
+	c := exec.CommandContext(ctx, filepath.Join(renderer, "openttd"), "-c", filepath.Join(dir, "openttd.cfg"), "-x", "-X",
 		"-v", "null", "-s", "null", "-m", "null", "-b", blitter, "-I", "OpenGFX")
 	c.Dir = cfg.OpenTTDDir
 	c.Env = append(os.Environ(), "HOME="+dir, "OPENTTD_MOD_JOB="+job)

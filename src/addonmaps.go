@@ -468,7 +468,7 @@ func (a *addonStore) playMap(ctx context.Context, f *addonFile, o *heightOption)
 // tryScenario loads a scenario in the separate copy, because the server would end up without a game
 // when a mod is missing.
 func (a *addonStore) tryScenario(ctx context.Context, f *addonFile) error {
-	if a.srv.game.snapshot().Game.Version != clientVersion {
+	if a.srv.game.snapshot().Game.Version != a.srv.client().Version {
 		return nil
 	}
 	dir, err := os.MkdirTemp("", "openttdadmin-map-")

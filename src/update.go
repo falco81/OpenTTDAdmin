@@ -310,6 +310,7 @@ func verifyFiles(dir string) error {
 // updateJob is the progress of an update, kept in a file so that it survives the restart.
 type updateJob struct {
 	Version string    `json:"version"`
+	Percent int       `json:"percent,omitempty"` // of a build of the live game
 	From    string    `json:"from"`
 	State   string    `json:"state"` // start, download, verify, install, done, failed
 	Error   string    `json:"error,omitempty"`
@@ -455,7 +456,8 @@ func (s *store) updateURL() (string, error) {
 
 // updates remembers a requested update until its unit reports the first progress.
 type updates struct {
-	game bool // of the game server, not of OpenTTDAdmin
+	game   bool // of the game server, not of OpenTTDAdmin
+	client bool // a build of the live game
 
 	mu      sync.Mutex
 	version string
@@ -463,6 +465,9 @@ type updates struct {
 }
 
 func (u *updates) unit(v string) string {
+	if u.client {
+		return "openttdadmin-client-build@" + v + ".service"
+	}
 	if u.game {
 		return "openttdadmin-game-update@" + v + ".service"
 	}
@@ -470,6 +475,9 @@ func (u *updates) unit(v string) string {
 }
 
 func (u *updates) read() *updateJob {
+	if u.client {
+		return readUpdateJob(clientState(clientHome))
+	}
 	if u.game {
 		return readUpdateJob(gameUpdateState)
 	}
@@ -519,14 +527,20 @@ func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	}
 	have := s.installed.get(r.Context(), s.cfg)
 	zone, _ := time.Now().Zone()
+	games := s.lastCheck(r.Context(), "game")
+	var next []GameRelease
+	if games != nil {
+		next = games.Games
+	}
 	reply(w, map[string]any{
 		"version": version, "url": u, "default": defaultUpdateURL, "job": s.updates.status(version),
 		"plan": s.db.plan("app"), "found": s.lastCheck(r.Context(), "app"), "zone": zone, "now": time.Now().Format("15:04"),
 		"game": map[string]any{
 			"version": have, "stable": gameVersionForm.MatchString(have), "client": clientVersion, "job": s.gameUpdates.status(have),
 			"missing": gameMissing(s.cfg), "configured": isFile(filepath.Join(s.cfg.OpenTTDDir, "openttd.cfg")),
-			"plan": s.db.plan("game"), "found": s.lastCheck(r.Context(), "game"), "backups": backupDir(s.cfg),
+			"plan": s.db.plan("game"), "found": games, "backups": backupDir(s.cfg),
 		},
+		"client":   s.clientStatus(have, next),
 		"pictures": map[string]any{"plan": s.db.plan("pictures")},
 		"mods":     map[string]any{"plan": s.db.plan("mods"), "found": s.lastCheck(r.Context(), "mods")},
 	})
@@ -537,8 +551,13 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 		Action, URL, Version, Kind string
 		Plan                       checkPlan
 		Setup                      *gameSetup
+		On                         bool
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Kind == "client" {
+		s.postClient(w, r, a, in.Action, in.Version, in.On)
 		return
 	}
 	game := in.Kind == "game"

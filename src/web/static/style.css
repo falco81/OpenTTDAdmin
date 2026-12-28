@@ -279,7 +279,7 @@ fieldset.field{border:0;margin:0;padding:0;min-width:0}
 .steps li{position:relative;display:grid;justify-items:center;gap:8px;text-align:center;font-size:14px}
 .steps li+li::before{content:"";position:absolute;top:16px;right:calc(50% + 23px);width:calc(100% - 46px);height:4px;border-radius:2px;background:var(--line)}
 .steps li.done::before,.steps li.now::before{background:var(--act)!important}
-.steps .dot{position:relative;width:36px;height:36px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:600;font-variant-numeric:tabular-nums}
+.steps .dot{position:relative;background:none;width:36px;height:36px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:600;font-variant-numeric:tabular-nums}
 .steps .dot svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .steps .done{color:var(--ink)}.steps .done .dot{background:var(--act);border-color:var(--act);color:var(--act-ink)}
 .steps .now{color:var(--ink);font-weight:700}.steps .now .dot{background:var(--amber);border-color:var(--amber);color:#2b1f00}
@@ -569,3 +569,10 @@ main #panel-head .icon:hover{border-color:var(--rail-soft)}
 @container page (max-width:456px){.person-id{grid-template-columns:minmax(0,1fr);gap:4px}.person-id dd{margin-bottom:8px}}
 @container page (max-width:616px){.tl{grid-template-columns:auto minmax(0,1fr) 22px}.tl-text{grid-column:1/-1;grid-row:2}}
 @container page (max-width:676px){.seg{flex-wrap:wrap}.seg button{white-space:nowrap}}
+
+/* ---- build of the live game ---- */
+.build-bar{gap:14px;flex-wrap:nowrap}.build-bar b{min-width:46px;text-align:right;font-variant-numeric:tabular-nums}
+.build-row{align-items:center;flex-wrap:nowrap;gap:16px}.build-row .stack{min-width:0}.build-row .btn{flex:none;min-width:190px}
+.live-odd{color:var(--amber);gap:10px;flex-wrap:wrap}
+.build-auto{border-top:1px solid var(--line)}.build-auto .switch{flex:none}.build-auto label{gap:14px;flex-wrap:nowrap}
+@container page (max-width:596px){.build-row{flex-wrap:wrap}.build-row .grow{flex-basis:100%}.build-row .btn{width:100%}}

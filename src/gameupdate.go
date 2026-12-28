@@ -38,7 +38,6 @@ import (
 const (
 	gameReleases    = "https://cdn.openttd.org/openttd-releases"
 	gameUpdateState = "/var/lib/OpenTTDAdmin/game/update.json"
-	clientVersion   = "16.0" // of the live game and the map renderer in this package
 	keepBackups     = 3
 	noticeTime      = 20 * time.Second
 )

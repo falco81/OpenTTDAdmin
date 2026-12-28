@@ -93,7 +93,7 @@ func (s *server) getMods(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		rows = append(rows, x)
 	}
 	reply(w, map[string]any{"files": rows, "next": next, "job": m.job, "load": m.load, "busy": m.busy, "running": run, "found": f, "version": g.Version,
-		"sameVersion": g.Version == clientVersion, "clientVersion": clientVersion})
+		"sameVersion": g.Version == s.client().Version, "clientVersion": s.client().Version})
 	if m.official == nil && !m.asking && len(files) > 0 {
 		m.asking = true
 		go m.askOfficial(files)
@@ -352,8 +352,8 @@ func (m *mods) startChange(list []gameMod) error {
 	if !g.Connected {
 		return errOffline
 	}
-	if g.Version != clientVersion {
-		return detailError{"mods_version", clientVersion}
+	if c := m.srv.client(); g.Version != c.Version {
+		return detailError{"mods_version", c.Version}
 	}
 	if !m.begin() {
 		return codeError("mods_busy")

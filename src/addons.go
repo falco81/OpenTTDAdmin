@@ -708,8 +708,8 @@ func (a *addonStore) runs(ctx context.Context) (*runningScripts, error) {
 	if !s.Game.Connected {
 		return nil, errOffline
 	}
-	if s.Game.Version != clientVersion {
-		return nil, detailError{"mods_version", clientVersion}
+	if c := a.srv.client(); s.Game.Version != c.Version {
+		return nil, detailError{"mods_version", c.Version}
 	}
 	key := fmt.Sprint(s.Game.Loads)
 	for _, c := range s.Companies {
