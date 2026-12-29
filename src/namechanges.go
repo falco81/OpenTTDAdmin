@@ -87,6 +87,17 @@ func (w *nameWatch) byServer(id uint32, name string) bool {
 	return ok && given == name
 }
 
+// forget lets a player start from the beginning, or everybody.
+func (w *nameWatch) forget(key string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for k, h := range w.own {
+		if key == "" || k == key {
+			h.at = nil
+		}
+	}
+}
+
 // tidy forgets clients that are gone and players who have not been here for a day.
 func (w *nameWatch) tidy(here map[uint32]bool, now time.Time) {
 	w.mu.Lock()
@@ -113,7 +124,7 @@ func (r *rules) nameSeen(c Client, name string, joined bool) {
 	g, now := r.current(), time.Now()
 	s := g.Rules[nameChanges]
 	often := r.names.change(c, name, joined, now, time.Duration(s.Window)*time.Minute, int(s.Number))
-	if !often || !s.On || c.Web || r.srv.roleOf(c.Key) != "" {
+	if !often || !s.On || c.Web || r.srv.free(c.Key) {
 		return
 	}
 	r.chatMu.Lock()

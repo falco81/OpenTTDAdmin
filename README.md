@@ -431,6 +431,10 @@ After 8 wrong passwords within 10 minutes further attempts from that address are
   changed and everything deleted on the page Players under **Stored history**. These are personal data: tell your players
   about it. Backups contain them too, and still do after they are deleted here.
 * The game does not pass on private messages between two players and the chat inside a company, so they are not recorded.
+* Roles of your own and **powers in the game** are on the page Players under **Roles**. OpenTTD gives advantages to companies
+  only, so the company the player is in has them, together with everybody else in it. Powers of a player have priority over
+  those of the role. **Invincible company** also covers companies of an absent player with permanent access.
+* Powers need editing to be on, with the game script of version 1.24.0 or newer. With another game script they do not work.
 * The role **Server admin** gives a player the console of the game server from inside their game (`rcon * "command"`), without
   a password. It belongs to their key (`rcon_authorized_keys`). Moderators can only kick, ban and pause with commands in the chat.
 

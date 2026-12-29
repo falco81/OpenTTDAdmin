@@ -192,7 +192,7 @@ func (r *rules) punish(ctx context.Context, c Client, rule, en, cs string) {
 
 // keepOut disconnects a banned player who came back from another address.
 func (r *rules) keepOut(ctx context.Context, c Client) {
-	if c.Web || c.Key == "" || r.srv.roleOf(c.Key) != "" {
+	if c.Web || c.Key == "" || r.srv.free(c.Key) {
 		return
 	}
 	r.chatMu.Lock()

@@ -92,6 +92,9 @@ type Company struct {
 	Vehicles  [5]uint16 `json:"vehicles"` // train, truck, bus, aircraft, ship
 	Stations  [5]uint16 `json:"stations"`
 	Open      bool      `json:"open"` // open to everyone, see open.go
+	Powers    []string  `json:"powers"`
+
+	helped bool // powers have changed its figures, see powers.go
 }
 
 // GameInfo describes the running game.
@@ -109,6 +112,7 @@ type GameInfo struct {
 	Manual    bool   `json:"-"`      // paused by somebody, not only while a player connects
 	Script    bool   `json:"script"` // the game script for company changes answers
 	Styled    bool   `json:"styled"` // and it can show messages with styles
+	Powers    bool   `json:"powers"` // and give powers to companies, the newest thing it can do
 	Missing   bool   `json:"missing,omitempty"`
 	Loads     int    `json:"loads"` // grows with every loaded or new game
 }
@@ -138,6 +142,7 @@ type Game struct {
 	onClient func(Client)
 	onClosed func(company int, era string)
 	isOpen   func(company int, era string) bool
+	powers   func(company int, era string) ([]string, bool)
 	missing  func() bool // no OpenTTD server is installed yet
 
 	mu        sync.RWMutex
@@ -263,7 +268,7 @@ func (g *Game) run(ctx context.Context) {
 		}
 		g.mu.Lock()
 		wasUp := g.info.Connected
-		g.info.Connected, g.info.Error, g.info.Paused, g.info.Script, g.info.Styled = false, msg, false, false, false
+		g.info.Connected, g.info.Error, g.info.Paused, g.info.Script, g.info.Styled, g.info.Powers = false, msg, false, false, false, false
 		g.clients, g.companies = map[uint32]*Client{}, map[int]*Company{}
 		g.mu.Unlock()
 		g.failJob()
@@ -428,7 +433,7 @@ func (g *Game) handle(t int, r *reader) {
 			}
 		}()
 	case srvNewGame:
-		g.info.Script, g.info.Styled = false, false
+		g.info.Script, g.info.Styled, g.info.Powers = false, false, false
 		g.info.Loads++
 		g.clients, g.companies = map[uint32]*Client{}, map[int]*Company{}
 	case srvDate:
@@ -635,6 +640,9 @@ func (g *Game) snapshot() Snapshot {
 	for _, c := range g.companies {
 		o := *c
 		o.Open = g.isOpen != nil && g.isOpen(o.ID, fmt.Sprintf("%d/%d", g.info.Seed, o.Founded))
+		if o.Powers = []string{}; g.powers != nil {
+			o.Powers, o.helped = g.powers(o.ID, fmt.Sprintf("%d/%d", g.info.Seed, o.Founded))
+		}
 		s.Companies = append(s.Companies, o)
 	}
 	sort.Slice(s.Clients, func(i, j int) bool { return s.Clients[i].ID < s.Clients[j].ID })
@@ -805,9 +813,10 @@ func (g *Game) fromScript(b []byte) {
 		return
 	}
 	g.mu.Lock()
-	news := !g.info.Script || m.Version >= 2 && !g.info.Styled
+	news := !g.info.Script || m.Version >= 2 && !g.info.Styled || m.Version >= 3 && !g.info.Powers
 	g.info.Script = true
 	g.info.Styled = g.info.Styled || m.Version >= 2
+	g.info.Powers = g.info.Powers || m.Version >= 3
 	g.mu.Unlock()
 	if news {
 		g.publish()

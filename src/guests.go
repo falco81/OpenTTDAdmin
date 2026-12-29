@@ -21,7 +21,7 @@ type guests struct {
 
 // noPlace turns away somebody who would take a place kept for regular players.
 func (r *rules) noPlace(ctx context.Context, g *gameRules, s Snapshot, c Client) bool {
-	if !g.on("reserved") || r.srv.roleOf(c.Key) != "" {
+	if !g.on("reserved") || r.srv.free(c.Key) {
 		return false
 	}
 	places := r.limit(ctx, "network.max_clients", 25)
@@ -64,7 +64,7 @@ func (r *rules) ownerNotice(g *gameRules, s Snapshot, c Client) {
 		if f.Open || !slices.Contains(owners[f.ID], c.Key) {
 			continue // whoever comes back to an open company hears about it anyway
 		}
-		a := awayCompany{value: f.Value, vehicles: int((&seenCompany{Company: f}).vehicles())}
+		a := awayCompany{value: f.Value, vehicles: int((&seenCompany{Company: f}).vehicles()), safe: slices.Contains(f.Powers, "safe")}
 		r.mu.RLock()
 		if l := r.life[eraKey(s, f)]; l != nil {
 			a.idle, a.protected = l.Idle, l.Protected

@@ -509,6 +509,13 @@ mark{background:var(--amber);color:#2b1f00;border-radius:2px;padding:0 1px}
 .warned{display:inline-flex;flex-wrap:wrap;gap:4px 9px;align-items:center;margin-right:10px}.dots{display:inline-flex;gap:3px}.dots i{width:11px;height:11px;border-radius:50%;border:1px solid var(--bad)}.dots i.on{background:var(--bad)}
 .offences{border:0;margin:0;padding:0;min-width:0}.offences legend{padding:0;margin-bottom:7px}.offence-list{border:1px solid var(--line);border-radius:4px}.offence-list label{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer}.offence-list label+label{border-top:1px solid var(--line)}.offence-list .switch{flex:none}
 .role-part{display:grid;gap:10px;padding:16px;border-top:1px solid var(--line)}.role-part p{margin:0;max-width:75ch}
+.tag.power{border-color:var(--act);color:inherit}.role-part .powers{gap:6px 8px}
+.choices.cards{gap:8px}.cards .choice{border:1px solid var(--line);padding:11px 13px}.cards .choice:has(:checked){border-color:var(--act)}.cards .choice input{width:17px;height:17px;transform:translateY(3px)}.cards .choice .name-tags{margin-top:5px;flex-wrap:wrap}
+.power-list{display:grid;gap:8px}.power-row{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:4px;padding:11px 13px}.power-row select{flex:none;width:190px}
+dialog h3{margin:0 0 6px}dialog .stack p{margin:0 0 8px}dialog .cards+p{margin:12px 0 0}
+.warned-list{display:grid;grid-template-columns:auto auto auto minmax(0,1fr);gap:8px 14px;align-items:center}.warned-row{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center}.warned-row .btn{justify-self:stretch}.person-id dt.upper{align-self:start;padding-top:5px}
+@media (max-width:640px){.warned-list{grid-template-columns:minmax(0,1fr) auto auto}.warned-row .hint{grid-column:1/-1}}
+@media (max-width:560px){.power-row{flex-wrap:wrap}.power-row .grow{flex-basis:100%}.power-row select{width:100%}}
 .tag-pick{min-width:46px;height:34px;padding:0 10px;background:none;border:1px solid var(--line);border-radius:4px;color:inherit;cursor:pointer;font-family:var(--display)}
 .tag-pick:hover{border-color:var(--act)}.tag-pick[aria-pressed=true]{background:var(--act-wash);border-color:var(--act);box-shadow:inset 0 0 0 1px var(--act)}
 .role-part form input{width:150px;font-family:var(--display)}.tag-sample{font-family:var(--display);background:#848484;color:#000;padding:3px 10px;border-radius:2px}

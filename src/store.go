@@ -213,6 +213,9 @@ var migrations = [][]string{
 		`ALTER TABLE chat ADD COLUMN visit BIGINT NOT NULL DEFAULT 0, ADD KEY (visit)`,
 		`ALTER TABLE players ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT '', ADD COLUMN note TEXT NOT NULL DEFAULT ''`,
 	},
+	{
+		`ALTER TABLE players ADD COLUMN powers VARCHAR(255) NOT NULL DEFAULT ''`,
+	},
 }
 
 // dataSource describes the connection. With parse, times are read as times and not as texts.

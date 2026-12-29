@@ -5,12 +5,15 @@ const NO_KEY = '-', PEOPLE_AT_ONCE = 100;
 const SPOKEN = ['chat', 'team', 'private', 'admin_private', 'admin_company'], TROUBLE = ['kicked', 'rule_kick', 'rule_warned', 'rule_ban'], TOLD = ['answer', 'notice'];
 const TALK = [...SPOKEN, 'admin', 'server', 'command', ...TOLD], LOG_GROUPS = ['talk', 'commands', 'server', 'events', 'trouble'], LOG_RANGES = {hour: 1, day: 24, week: 168, month: 720, all: 0};
 const BAD_ENDS = ['kicked', 'cheat', 'commands'];
-const ROLE_KINDS = ['admin', 'moderator', 'trusted'];
 
 const clientOf = (key) => (key && key !== NO_KEY ? S.clients.filter((c) => c.key === key) : []);
 const personOf = (key) => S.people && S.people.players.find((p) => p.key === key);
 const personName = (p) => (p.key === NO_KEY ? t('pl_unknown') : p.name || t('pl_unnamed'));
-const roleTag = (role) => (role ? h('span', {class: 'tag role ' + role}, icon(role === 'admin' ? 'admins' : role === 'moderator' ? 'chat' : 'check'), t('role_' + role)) : null);
+const roleDef = (id) => S.people && S.people.roles.find((r) => r.id === id);
+const roleName = (r) => r.name || t('role_' + r.id), roleAbout = (r) => (r.name ? [r.about, r.free ? t('role_free_on') : '', r.commands ? t('role_commands_on') : ''].filter(Boolean).join(' ') || t('role_own_plain') : t('role_' + r.id + '_help'));
+const roleTag = (id) => { const r = roleDef(id); return r ? h('span', {class: 'tag role ' + (r.name ? 'own' : r.id)}, icon(id === 'admin' ? 'admins' : id === 'moderator' ? 'chat' : 'check'), roleName(r)) : null; };
+/** The powers of a role or a player. */
+const powerChips = (list) => (list.length ? list.map((k) => h('span', {class: 'tag power', title: t('pow_' + k + '_help')}, t('pow_' + k))) : h('span', {class: 'soft'}, t('pow_none')));
 const warningsOf = (p) => p.warnings.filter((w) => !w.until || new Date(w.until) > new Date());
 const warnTag = (p) => { const l = warningsOf(p), w = l.sort((a, b) => b.count / b.of - a.count / a.of)[0]; return w ? h('span', {class: 'tag bad', title: l.map((x) => `${t('grn_' + x.rule)}: ${x.count} / ${x.of}`).join(', ')}, `! ${w.count} / ${w.of}`) : null; };
 const banOf = (p) => (p.key === NO_KEY ? null : S.people.bans.find((b) => b.key === p.key));
@@ -74,13 +77,49 @@ function filteredPeople() {
 
 /* ---- operations ---- */
 async function setRole(p) {
-  const now = p.role || 'none';
-  const r = await ask({title: t('role_title', personName(p)), help: t('role_help'), ok: t('save'), first: 'input:checked', fields: h('div', {class: 'choices'}, ['none', ...ROLE_KINDS].map((k) =>
-    h('label', {class: 'choice'}, h('input', {type: 'radio', name: 'role', value: k, checked: k === now}), h('span', {}, h('b', {}, t('role_' + k)), h('span', {class: 'soft hint block'}, t('role_' + k + '_help'))))))});
+  const now = p.role || 'none', none = {id: 'none', name: '', powers: []};
+  const r = await ask({title: t('role_title', personName(p)), help: t('role_help'), ok: t('save'), wide: true, first: 'input:checked', fields: h('div', {class: 'choices cards'}, [none, ...S.people.roles].map((k) =>
+    h('label', {class: 'choice'}, h('input', {type: 'radio', name: 'role', value: k.id, checked: k.id === now}), h('span', {}, h('b', {}, roleName(k)), h('span', {class: 'soft hint block'}, roleAbout(k)), k.powers.length ? h('span', {class: 'name-tags'}, powerChips(k.powers)) : null))))});
   if (!r || r.role === now) return;
   await api('players/role', {key: p.key, role: r.role === 'none' ? '' : r.role});
   toast(t('role_saved')); await loadPlayers(); drawView();
 }
+const powersOff = () => S.game.connected && !S.game.powers;
+/** Powers need the newest game script in the running map. */
+function powersNote() {
+  if (!powersOff()) return null;
+  return h('div', {class: 'note row'}, h('div', {class: 'grow', style: {flexBasis: '320px'}}, h('b', {}, t('pow_off_title')), h('div', {}, t('pow_off_help'))),
+    button(t(S.busyEditing ? 'working' : S.game.script ? 'msg_reload' : 'editing_on'), turnEditingOn, 'go', {disabled: !!S.busyEditing, 'data-focus': 'editing'}));
+}
+async function editPowers(p) {
+  const role = roleDef(p.role), by = (k) => !!role && role.powers.includes(k);
+  const r = await ask({title: t('pow_title', personName(p)), help: t('pow_player_help'), ok: t('save'), wide: true, first: 'select', fields: h('div', {class: 'stack'}, h('div', {class: 'power-list'}, S.people.powers.map((k) => {
+    const pick = h('select', {name: k}, h('option', {value: ''}, t(by(k) ? 'pow_by_role_on' : 'pow_by_role_off')), h('option', {value: 'on'}, t('pow_on')), h('option', {value: 'off'}, t('pow_off')));
+    pick.value = k in p.powers ? (p.powers[k] ? 'on' : 'off') : '';
+    return h('label', {class: 'power-row'}, h('span', {class: 'grow'}, h('b', {}, t('pow_' + k)), h('span', {class: 'soft hint block'}, t('pow_' + k + '_help'))), pick);
+  })), h('p', {class: 'soft hint'}, t('pow_company')))});
+  if (!r) return;
+  await api('players/powers', {key: p.key, powers: Object.fromEntries(S.people.powers.filter((k) => r[k]).map((k) => [k, r[k] === 'on']))});
+  toast(t(powersOff() ? 'pow_saved_off' : 'pow_saved')); await loadPlayers(); drawView();
+}
+async function editRole(d) {
+  const own = !d || !!d.name, has = d ? d.powers : [];
+  const row = (name, on, title, help) => h('label', {class: 'choice'}, h('input', {type: 'checkbox', name, checked: on}), h('span', {}, h('b', {}, title), h('span', {class: 'soft hint block'}, help)));
+  const r = await ask({title: d ? t('role_edit', roleName(d)) : t('role_new'), help: own ? null : roleAbout(d), ok: t(d ? 'save' : 'role_create'), wide: true, fields: h('div', {class: 'stack'},
+    own ? [h('label', {class: 'field'}, t('role_name'), h('input', {name: 'name', maxlength: '30', required: true, value: d ? d.name : '', autocomplete: 'off'})), h('label', {class: 'field'}, t('role_about'), h('input', {name: 'about', maxlength: '200', value: d ? d.about : '', autocomplete: 'off'})),
+      h('div', {}, h('h3', {}, t('role_rights')), h('div', {class: 'choices cards'}, row('free', !!d && d.free, t('role_free'), t('role_free_help')), row('commands', !!d && d.commands, t('role_commands'), t('role_commands_help'))))] : null,
+    h('div', {}, h('h3', {}, t('pow_name')), h('p', {class: 'soft hint'}, t('pow_role_help')), h('div', {class: 'choices cards'}, S.people.powers.map((k) => row('p_' + k, has.includes(k), t('pow_' + k), t('pow_' + k + '_help')))), h('p', {class: 'soft hint'}, t('pow_company'))))});
+  if (!r) return;
+  await api('roles', {action: 'save', id: d ? d.id : '', name: r.name || '', about: r.about || '', free: !!r.free, commands: !!r.commands, powers: S.people.powers.filter((k) => r['p_' + k])});
+  toast(t('role_def_saved')); await loadPlayers(); drawView();
+}
+async function deleteRole(d) {
+  const n = S.people.players.filter((p) => p.role === d.id).length;
+  if (!await ask({title: t('role_delete', d.name), help: t('role_delete_help', num(n)), ok: t('delete'), bad: true})) return;
+  await api('roles', {action: 'delete', id: d.id}); toast(t('role_deleted')); await loadPlayers(); drawView();
+}
+const pardon = (p, rule) => act(() => postPeople({action: 'pardon', key: p.key, rule: rule || ''}, 'pl_pardoned'));
+const pardonAll = act(async () => { if (await ask({title: t('pl_pardon_all'), help: t('pl_pardon_all_help'), ok: t('pl_pardon')})) await postPeople({action: 'pardon_all'}, 'pl_pardoned'); });
 async function editNote(p) {
   const r = await ask({title: t('pl_note_title', personName(p)), help: t('pl_note_help'), ok: t('save'), fields: h('label', {class: 'field'}, t('pl_note'), h('textarea', {name: 'note', rows: '5', maxlength: '1000'}, p.note))});
   if (r) await postPeople({action: 'note', key: p.key, note: r.note}, 'pl_saved');
@@ -109,7 +148,7 @@ const personFile = (p) => { location.href = '/api/players/file?key=' + p.key; };
 function personItems(p) {
   const c = clientOf(p.key)[0], known = p.key !== NO_KEY;
   return [personName(p), ...(c ? playerItems(c).slice(1, 5).filter((x) => x && x[0] !== t('copy_key')).concat([null]) : []),
-    known ? [t('role_set'), () => setRole(p)] : false, known ? [t('pl_note_edit'), () => editNote(p)] : false, known ? [t('copy_key'), () => copyText(p.key)] : false, p.ip && !p.web ? [t('copy_address'), () => copyText(p.ip)] : false, [t('pl_export'), () => personFile(p)], null,
+    known ? [t('role_set'), () => setRole(p)] : false, known ? [t('pow_name'), () => editPowers(p)] : false, warningsOf(p).length ? [t('pl_pardon_menu'), pardon(p)] : false, known ? [t('pl_note_edit'), () => editNote(p)] : false, known ? [t('copy_key'), () => copyText(p.key)] : false, p.ip && !p.web ? [t('copy_address'), () => copyText(p.ip)] : false, [t('pl_export'), () => personFile(p)], null,
     c ? [t('kick'), () => players.kick(c), 'bad'] : false, p.ip && !p.web ? [t('ban'), () => banAddress(p.ip, personName(p)), 'bad'] : false, [t('pl_delete'), () => deletePerson(p), 'bad']];
 }
 
@@ -125,7 +164,7 @@ function peopleList() {
       h('span', {class: 'side'}, roleTag(p.role), h('span', {class: 'soft hint'}, p.web || c && c.web ? t('web_client') : p.ip))));
   };
   return h('section', {class: 'sheet people'}, h('div', {class: 'people-top'}, find,
-    h('div', {class: 'chips'}, ['all', 'online', 'warned', 'role', 'note'].map((k) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(S.peopleWho === k), 'data-focus': 'who-' + k, onclick: () => { S.peopleWho = k; drawView(); }}, t('pl_who_' + k), h('span', {class: 'soft'}, num(count[k])))))),
+    h('div', {class: 'chips'}, ['all', 'online', 'warned', 'role', 'note'].map((k) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(S.peopleWho === k), 'data-focus': 'who-' + k, onclick: () => { S.peopleWho = k; drawView(); }}, t('pl_who_' + k), h('span', {class: 'soft'}, num(count[k]))))), S.peopleWho === 'warned' && count.warned ? button(t('pl_pardon_all'), pardonAll, 'small', {'data-focus': 'pardon-all'}) : null),
   list.length ? h('ul', {class: 'people-list', id: 'people-list'}, list.slice(0, limit).map(row), list.length > limit ? h('li', {class: 'empty'}, button(t('show_all', num(list.length)), () => { S.shown.people = 1e9; drawView(); }, 'small')) : null) : h('div', {class: 'empty'}, t(all.length ? 'pl_none_found' : 'pl_none')));
 }
 
@@ -184,7 +223,7 @@ function personCard() {
   const fact = (label, value) => h('div', {}, h('span', {class: 'soft hint'}, t(label)), h('b', {}, value));
   const tools = [
     c && button(t('write'), () => players.write(c), '', {'data-focus': 'pw'}), c && S.companies.length ? button(t('access'), act(async () => { await players.access(c); await loadPerson(); drawView(); }), '', {'data-focus': 'pa'}) : null, c && button(t('move'), act(() => players.move(c)), '', {'data-focus': 'pm'}),
-    known ? button(t('role_set'), act(() => setRole(p)), '', {'data-focus': 'pr'}) : null, c && button(t('kick'), act(() => players.kick(c)), 'bad', {'data-focus': 'pk'}), p.ip && !p.web ? button(t('ban'), act(() => banAddress(p.ip, personName(p))), 'bad', {'data-focus': 'pb'}) : null, more(() => personItems(p), 'pmore')].filter(Boolean);
+    known ? button(t('role_set'), act(() => setRole(p)), '', {'data-focus': 'pr'}) : null, known ? button(t('pow_name'), act(() => editPowers(p)), '', {'data-focus': 'pp'}) : null, c && button(t('kick'), act(() => players.kick(c)), 'bad', {'data-focus': 'pk'}), p.ip && !p.web ? button(t('ban'), act(() => banAddress(p.ip, personName(p))), 'bad', {'data-focus': 'pb'}) : null, more(() => personItems(p), 'pmore')].filter(Boolean);
   const other = p.names.filter((n) => n !== p.name);
   return h('div', {class: 'stack'}, h('section', {class: 'sheet'}, h('div', {class: 'person-head'},
     h('button', {type: 'button', class: 'icon person-back', title: t('pl_back'), 'aria-label': t('pl_back'), onclick: () => { S.personPicked = false; drawView(); }}, icon('close')), face(p, true),
@@ -193,8 +232,12 @@ function personCard() {
   h('div', {class: 'person-facts'}, fact('pl_first', p.visits ? when(p.first) : '–'), fact('pl_visits', num(p.visits)), fact('pl_time', p.visits ? duration(p.seconds) : '–'), fact('pl_lines', num(p.lines))),
   !known ? h('div', {class: 'pad soft'}, t('pl_unknown_help')) : h('dl', {class: 'person-id'}, h('dt', {}, t('player_key')), h('dd', {}, keyText(p.key, 'person')), other.length ? [h('dt', {}, t('pl_names')), h('dd', {class: 'row'}, other.map((n) => h('span', {class: 'tag'}, n)))] : null,
     d && d.access.length ? [h('dt', {}, t('pl_access')), h('dd', {class: 'row'}, d.access.map((a) => h('button', {type: 'button', class: 'chip', onclick: () => pickCompany(a.id)}, companyTag(a.id), a.temporary ? h('span', {class: 'tag temporary'}, t('key_temporary')) : null)))] : null,
+    p.has.length || Object.keys(p.powers).length ? [h('dt', {}, t('pow_name')), h('dd', {class: 'row'}, powerChips(p.has), p.has.length && powersOff() ? h('span', {class: 'soft hint'}, t('pow_waits')) : null)] : null,
     banOf(p) ? [h('dt', {}, t('pl_ban')), h('dd', {class: 'row'}, h('span', {class: 'tag bad'}, banUntil(banOf(p))), h('span', {class: 'soft hint'}, t('grn_' + banOf(p).rule)), button(t('unban'), unbanKey(p.key), 'small', {'data-focus': 'unban'}))] : null,
-    warningsOf(p).length ? [h('dt', {}, t('pl_warnings')), h('dd', {class: 'row'}, warningsOf(p).map((w) => h('span', {class: 'warned'}, t('grn_' + w.rule), h('span', {class: 'dots', role: 'img', 'aria-label': `${w.count} / ${w.of}`}, Array.from({length: w.of}, (_, i) => h('i', {class: i < w.count ? 'on' : ''}))), h('b', {}, `${w.count} / ${w.of}`), h('span', {class: 'soft hint'}, w.rule === 'auto_ban' ? (w.count === w.of - 1 ? t('pl_warn_ban') + ' ' : '') : w.count >= w.of ? t('pl_warn_last') + ' ' : '', w.until ? t('pl_warn_until', new Date(w.until) - Date.now() < 86400000 ? clock(w.until) : when(w.until)) : t('pl_warn_never')))), button(t('pl_pardon'), act(() => postPeople({action: 'pardon', key: p.key}, 'pl_pardoned')), 'small', {'data-focus': 'pardon'}))] : null,
+    warningsOf(p).length ? [h('dt', {class: 'upper'}, t('pl_warnings')), h('dd', {class: 'warned-list'}, warningsOf(p).map((w) => h('div', {class: 'warned-row'}, h('span', {}, t('grn_' + w.rule)), h('span', {class: 'warned'}, w.of > 8 ? null : h('span', {class: 'dots', 'aria-hidden': 'true'}, Array.from({length: w.of}, (_, i) => h('i', {class: i < w.count ? 'on' : ''}))), h('b', {}, `${w.count} / ${w.of}`)),
+      button(t('pl_pardon'), pardon(p, w.rule), 'small', {'data-focus': 'pardon-' + w.rule, 'aria-label': t('pl_pardon') + ': ' + t('grn_' + w.rule)}),
+      h('span', {class: 'soft hint'}, w.rule === 'auto_ban' ? (w.count === w.of - 1 ? t('pl_warn_ban') + ' ' : '') : w.count >= w.of ? t('pl_warn_last') + ' ' : '', w.until ? t('pl_warn_until', new Date(w.until) - Date.now() < 86400000 ? clock(w.until) : when(w.until)) : t('pl_warn_never')))),
+      warningsOf(p).length > 1 ? h('div', {class: 'warned-row'}, h('span'), h('span'), button(t('pl_pardon_every'), pardon(p), 'small', {'data-focus': 'pardon'})) : null)] : null,
     h('dt', {}, t('pl_note')), h('dd', {class: 'row'}, h('span', {class: 'note-text' + (p.note ? '' : ' soft')}, p.note || t('pl_no_note')), button(t('edit'), act(() => editNote(p)), 'small', {'data-focus': 'pn'})))),
   d ? h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('pl_addresses'))), addresses(p, d)) : null,
   d ? timeline(p, d) : h('section', {class: 'sheet'}, h('div', {class: 'empty'}, t('loading'))));
@@ -259,19 +302,25 @@ function banList() {
     S.bans && S.bans.length || byKey.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, byKey, (S.bans || []).map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {class: 'nowrap'}, h('code', {}, b.address)), h('td', {}, h('div', {class: 'row'}, names(b).map((p) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(p.key))}, personName(p))), auto(b) ? h('span', {class: 'soft hint'}, banUntil(auto(b))) : null)), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans')));
 }
 const TAGS = {admin: ['[Admin]', '[A]', '«A»', '©', '§'], moderator: ['[Mod]', '[M]', '«M»', '®', '¤'], trusted: ['[VIP]', '[+]', '«+»', '·', '™']};
+/** Tags offered for a role of our own, made of its name. */
+function ownTags(d) {
+  const w = d.name.normalize('NFD').replace(/[^\p{Script=Latin}0-9]/gu, '').slice(0, 9), a = w.slice(0, 1).toUpperCase();
+  return w ? [...new Set([`[${w}]`, `[${a}]`, `«${a}»`])] : [];
+}
 function roleList() {
   const d = S.people, save = (role, tag) => act(async () => { await api('players/tag', {role, tag: tag()}); await loadPlayers(); toast(t('saved')); drawView(); });
-  const part = (k) => {
-    const who = d.players.filter((p) => p.role === k), mine = d.tags[k], sample = who.length ? personName(who[0]) : t('pl_tag_sample');
+  const part = (r) => {
+    const k = r.id, who = d.players.filter((p) => p.role === k), mine = d.tags[k] || '', sample = who.length ? personName(who[0]) : t('pl_tag_sample');
     const own = h('input', {type: 'text', maxlength: '12', value: mine, 'aria-label': t('pl_tag'), autocomplete: 'off', oninput: (e) => { shown.textContent = (e.target.value.trim() + ' ' + sample).trim(); }});
     const shown = h('span', {class: 'tag-sample'}, (mine + ' ' + sample).trim());
     const pick = (tag, label) => h('button', {type: 'button', class: 'tag-pick', 'aria-pressed': String(tag === mine), 'data-focus': `tag-${k}-${tag}`, onclick: save(k, () => tag)}, label || tag);
-    return h('section', {class: 'role-part'}, h('div', {class: 'row'}, roleTag(k), h('span', {class: 'soft hint'}, t('pl_role_n', num(who.length)))), h('p', {class: 'soft'}, t('role_' + k + '_help')),
-      h('div', {class: 'row tag-row', role: 'group', 'aria-label': t('pl_tag')}, TAGS[k].map((x) => pick(x)), pick('', t('pl_tag_none'))),
+    return h('section', {class: 'role-part'}, h('div', {class: 'row'}, roleTag(k), h('span', {class: 'soft hint grow'}, t('pl_role_n', num(who.length))), button(t('edit'), act(() => editRole(r)), 'small', {'data-focus': 'role-' + k}), r.name ? button(t('delete'), act(() => deleteRole(r)), 'small bad', {'data-focus': 'role-del-' + k}) : null), h('p', {class: 'soft'}, roleAbout(r)),
+      h('div', {class: 'row powers'}, h('span', {class: 'soft hint'}, t('pow_in_game')), powerChips(r.powers)),
+      h('div', {class: 'row tag-row', role: 'group', 'aria-label': t('pl_tag')}, (TAGS[k] || ownTags(r)).map((x) => pick(x)), pick('', t('pl_tag_none'))),
       h('form', {class: 'row', onsubmit: (e) => { e.preventDefault(); save(k, () => own.value)(e); }}, own, h('button', {class: 'btn small'}, t('save')), h('span', {class: 'soft'}, t('pl_tag_shown')), shown),
       who.length ? h('div', {class: 'chips'}, who.map((p) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(p.key))}, personName(p)))) : null);
   };
-  return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('pl_roles'))), h('p', {class: 'pad soft'}, t('pl_roles_about')), ROLE_KINDS.map(part));
+  return h('div', {class: 'stack'}, d.roles.some((r) => r.powers.length) || d.players.some((p) => p.has.length) ? powersNote() : null, h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('pl_roles')), button(t('role_new'), act(() => editRole(null)), 'small', {'data-focus': 'role-new'})), h('p', {class: 'pad soft'}, t('pl_roles_about')), d.roles.map(part)));
 }
 function storage() {
   const d = S.people, days = h('select', {'aria-label': t('pl_keep'), 'data-focus': 'keep', onchange: (e) => { const n = +e.target.value; act(async () => {

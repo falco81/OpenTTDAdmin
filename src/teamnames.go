@@ -171,7 +171,7 @@ func (r *rules) keepNames(all []Client) func(Client) string {
 		return same
 	}
 	return func(c Client) string {
-		if c.Web || r.srv.roleOf(c.Key) != "" {
+		if c.Web || r.srv.free(c.Key) {
 			return c.Name
 		}
 		return r.allowedName(c, all, staff)

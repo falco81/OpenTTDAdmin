@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -52,7 +53,7 @@ func (b *badges) all() map[string]string {
 func (b *badges) words() []string {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return []string{b.Tags[roleAdmin], b.Tags[roleModerator], b.Tags[roleTrusted]}
+	return slices.Collect(maps.Values(b.Tags))
 }
 
 // bare takes the tags from the beginning of a name.
@@ -62,7 +63,7 @@ func (b *badges) bare(raw string) string {
 	name := cleanText(raw)
 	for again := true; again; {
 		again = false
-		for _, tag := range append(slices.Clone(b.Old), b.Tags[roleAdmin], b.Tags[roleModerator], b.Tags[roleTrusted]) {
+		for _, tag := range slices.AppendSeq(slices.Clone(b.Old), maps.Values(b.Tags)) {
 			if tag == "" || len(name) < len(tag) || !strings.EqualFold(name[:len(tag)], tag) {
 				continue
 			}
@@ -96,12 +97,34 @@ func (s *server) loadBadges() {
 		log.Printf("roles: %v", err)
 		return
 	}
-	for role := range b.Tags {
+	for _, d := range s.roles.all() {
+		role := d.ID
 		if t, ok := saved.Tags[role]; ok && (t == "" || validTag.MatchString(t)) {
 			b.Tags[role] = t
 		}
 	}
 	b.Old = saved.Old
+}
+
+// setBadge changes the tag of a role. The old one is still taken from names.
+func (s *server) setBadge(role, tag string, gone bool) error {
+	b := &s.badges
+	b.mu.Lock()
+	old := b.Tags[role]
+	b.Old = slices.DeleteFunc(b.Old, func(t string) bool { return t == old })
+	if old != "" {
+		b.Old = append(b.Old, old)
+	}
+	b.Old = b.Old[max(0, len(b.Old)-20):]
+	if b.Tags[role] = tag; gone {
+		delete(b.Tags, role)
+	}
+	text, err := json.Marshal(map[string]any{"tags": b.Tags, "old": b.Old})
+	b.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return s.db.setOption(badgesOption, string(text))
 }
 
 func (s *server) postBadges(w http.ResponseWriter, r *http.Request, a *Admin) {
@@ -110,7 +133,7 @@ func (s *server) postBadges(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	in.Tag = strings.TrimSpace(in.Tag)
-	if _, ok := standardBadges()[in.Role]; !ok {
+	if s.roles.get(in.Role) == nil {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
@@ -118,25 +141,15 @@ func (s *server) postBadges(w http.ResponseWriter, r *http.Request, a *Admin) {
 		fail(w, http.StatusBadRequest, "role_tag")
 		return
 	}
-	b := &s.badges
-	b.mu.Lock()
-	old := b.Tags[in.Role]
-	b.Old = slices.DeleteFunc(b.Old, func(t string) bool { return t == old })
-	if old != "" {
-		b.Old = append(b.Old, old)
-	}
-	b.Old = b.Old[max(0, len(b.Old)-20):]
-	b.Tags[in.Role] = in.Tag
-	text, err := json.Marshal(map[string]any{"tags": b.Tags, "old": b.Old})
-	b.mu.Unlock()
-	if err == nil {
-		err = s.db.setOption(badgesOption, string(text))
-	}
-	if err != nil {
+	if err := s.setBadge(in.Role, in.Tag, false); err != nil {
 		oops(w, err)
 		return
 	}
-	s.log(a, "role_tag", "%s: %s", in.Role, in.Tag)
+	said := in.Role
+	if d := s.roles.get(in.Role); d != nil && d.Name != "" {
+		said = d.Name
+	}
+	s.log(a, "role_tag", "%s: %s", said, in.Tag)
 	s.hub.broadcast("history", nil)
 	reply(w, map[string]bool{"ok": true})
 }

@@ -110,7 +110,7 @@ func (r *rules) startVote(ctx context.Context, rule string, who Client, name str
 		if !ok {
 			return "There is no such player. Write !votekick and the whole name, or # and the number of the client.", "Takový hráč tu není. Napiš !votekick a celé jméno, nebo # a číslo klienta."
 		}
-		if c.ID == who.ID || c.Web || r.srv.roleOf(c.Key) != "" {
+		if c.ID == who.ID || c.Web || r.srv.free(c.Key) {
 			return "You cannot vote about " + c.Name + ".", "O hráči " + c.Name + " hlasovat nejde."
 		}
 		if voiceOf(c) == voiceOf(who) {

@@ -252,7 +252,7 @@ func (r *rules) visitors(ctx context.Context, g *gameRules, s Snapshot, now time
 		return false, now.Sub(m[c.ID]) >= time.Duration(g.num(rule))*time.Minute
 	}
 	for _, c := range people(s) {
-		if !c.joined || r.srv.roleOf(c.Key) != "" {
+		if !c.joined || r.srv.free(c.Key) {
 			continue
 		}
 		here[c.ID] = true
@@ -360,7 +360,7 @@ func (r *rules) founded(ctx context.Context, g *gameRules, s Snapshot, now time.
 			return err
 		}
 		r.known[key] = true
-		if n := g.num("one_company"); g.on("one_company") && r.srv.roleOf(p.Key) == "" && int64(owned(owners, p.Key, c.ID)) >= n {
+		if n := g.num("one_company"); g.on("one_company") && !r.srv.free(p.Key) && int64(owned(owners, p.Key, c.ID)) >= n {
 			if err := r.remove(ctx, id, true); err != nil {
 				return err
 			}
@@ -539,7 +539,7 @@ func (r *rules) around(s Snapshot, owners map[int][]string) map[int]awayCompany 
 		if c.AI {
 			continue
 		}
-		a := awayCompany{open: c.Open, value: c.Value, vehicles: int((&seenCompany{Company: c}).vehicles())}
+		a := awayCompany{open: c.Open, value: c.Value, vehicles: int((&seenCompany{Company: c}).vehicles()), safe: slices.Contains(c.Powers, "safe")}
 		if l := r.life[eraKey(s, c)]; l != nil {
 			a.idle, a.protected = l.Idle, l.Protected
 		}
@@ -756,23 +756,29 @@ func (r *rules) loadWarnings() {
 }
 
 // pardon forgets the warnings of a player, of everybody without a key.
-func (r *rules) pardon(key string) {
+func (r *rules) pardon(key, rule string) {
 	g := r.current()
 	r.chatMu.Lock()
 	defer r.chatMu.Unlock()
 	for k, w := range r.warned {
-		if key == "" || w.Who == key {
+		if (key == "" || w.Who == key) && (rule == "" || w.Rule == rule) {
 			delete(r.warned, k)
 		}
 	}
 	for id := range r.penal.Strikes {
-		if key == "" || id == key {
+		if (key == "" || id == key) && (rule == "" || rule == banRule) {
 			delete(r.penal.Strikes, id)
 		}
 	}
 	r.saveWarnings(g, time.Now())
 	r.savePenalties(g, time.Now())
+	if rule == "" || rule == nameChanges {
+		r.names.forget(key)
+	}
 }
+
+// warningRules are the ones that count something for a player.
+func warningRules() []string { return []string{"bad_words", "flood", teamNames, nameChanges, banRule} }
 
 type shownWarning struct {
 	Rule  string     `json:"rule"`
@@ -805,8 +811,13 @@ func (r *rules) warningsNow() map[string][]shownWarning {
 	if s := g.Rules[banRule]; s.On {
 		for id, l := range r.penal.Strikes {
 			if l = recentStrikes(l, s.Within, now); len(l) > 0 {
-				t := l[0].AddDate(0, 0, int(s.Within)).UTC()
-				out[id] = append(out[id], shownWarning{Rule: banRule, Count: len(l), Of: int(s.Number), Until: &t})
+				// The number may have been lowered in the meantime, the next disconnection still decides.
+				x := shownWarning{Rule: banRule, Count: max(0, min(len(l), int(s.Number)-1)), Of: int(s.Number)}
+				if s.Within > 0 {
+					t := l[0].AddDate(0, 0, int(s.Within)).UTC()
+					x.Until = &t
+				}
+				out[id] = append(out[id], x)
 			}
 		}
 	}
@@ -850,7 +861,7 @@ func (r *rules) chat(m ChatMessage) {
 		r.previewChat(g, who, m.Text)
 		return
 	}
-	if who.ID == 0 || who.Web || r.srv.roleOf(who.Key) != "" {
+	if who.ID == 0 || who.Web || r.srv.free(who.Key) {
 		return
 	}
 	now := time.Now()

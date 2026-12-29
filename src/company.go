@@ -423,10 +423,10 @@ func (s *server) runChatCommand(ctx context.Context, m ChatMessage, cmd string, 
 		return []string{"The password of your company was changed."}
 	}
 	help := []string{helpJoin, helpPassword, helpPrivate}
-	switch s.roleOf(who.Key) {
-	case roleAdmin:
+	switch {
+	case s.roleOf(who.Key) == roleAdmin:
 		help = append(append(help, staffHelp...), `Any command of the server: open the console of your game and write rcon * "command"`)
-	case roleModerator:
+	case s.mayCommand(who.Key):
 		help = append(help, staffHelp...)
 	}
 	return append(help, s.rules.commandHelp()...)
@@ -656,7 +656,7 @@ func (s *server) postEditing(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	// A game keeps the script it was loaded with. After an update of OpenTTDAdmin it may be an older one.
-	if s.game.snapshot().Game.Styled {
+	if s.game.snapshot().Game.Powers {
 		reply(w, map[string]bool{"ok": true})
 		return
 	}
@@ -674,10 +674,10 @@ func (s *server) postEditing(w http.ResponseWriter, r *http.Request, a *Admin) {
 		loadFail(w, err)
 		return
 	}
-	for i := 0; i < 90 && !s.game.snapshot().Game.Styled; i++ {
+	for i := 0; i < 90 && !s.game.snapshot().Game.Powers; i++ {
 		time.Sleep(time.Second)
 	}
-	if !s.game.snapshot().Game.Styled {
+	if !s.game.snapshot().Game.Powers {
 		fail(w, http.StatusConflict, "script_silent")
 		return
 	}

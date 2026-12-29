@@ -214,6 +214,9 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	s.rules.loadWarnings()
 	s.rules.loadPenalties()
 	s.history = history{srv: s, here: map[uint32]*visit{}}
+	if err := s.loadRoleDefs(); err != nil {
+		return err
+	}
 	if err := s.loadRoles(); err != nil {
 		return err
 	}
@@ -226,6 +229,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	s.game.onClient = func(c Client) { s.rememberPlayer(ctx, c) }
 	s.game.onClosed = s.forgetCompany
 	s.game.isOpen = s.open.shown
+	s.game.powers = s.powers.of
 	s.game.missing = func() bool { return gameMissing(cfg) }
 	if err := s.loadOpen(); err != nil {
 		return err
@@ -244,6 +248,7 @@ func serve(ctx context.Context, cfg *Config, db *store) error {
 	go s.background(ctx)
 	go s.watchOpen(ctx)
 	go s.watchBadges(ctx)
+	go s.watchPowers(ctx)
 	go s.watchStatus(ctx)
 	go s.watchUpdates(ctx)
 	go s.recoverGame()

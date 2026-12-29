@@ -57,6 +57,7 @@ type contestFirm struct {
 	Last   int64  `json:"last"`
 	Points int64  `json:"points"`
 	ID     int    `json:"id"`
+	Helped bool   `json:"helped,omitempty"` // had powers in this round, so it does not take part
 }
 
 type contestRun struct {
@@ -123,7 +124,7 @@ func (n *contestRun) update(s Snapshot) {
 			f = &contestFirm{From: v, Last: v}
 			n.Firms[key] = f
 		}
-		f.Name, f.ID = c.Name, c.ID
+		f.Name, f.ID, f.Helped = c.Name, c.ID, f.Helped || c.helped
 		switch n.What {
 		case 1: // the game counts from zero in every quarter
 			if v >= f.Last {
@@ -148,7 +149,9 @@ func (n *contestRun) update(s Snapshot) {
 func (n *contestRun) ranking() []contestFirm {
 	out := []contestFirm{}
 	for _, f := range n.Firms {
-		out = append(out, *f)
+		if !f.Helped {
+			out = append(out, *f)
+		}
 	}
 	slices.SortFunc(out, func(a, b contestFirm) int {
 		return cmp.Or(cmp.Compare(b.Points, a.Points), cmp.Compare(a.ID, b.ID))

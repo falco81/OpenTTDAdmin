@@ -495,6 +495,7 @@ func (g *gameRules) text() string {
 type awayCompany struct {
 	idle      int64 // seconds without its owner and without anybody inside, while the server ran
 	protected bool
+	safe      bool // a power of the owner
 	busy      bool // the owner or somebody else plays it
 	open      bool
 	value     int64
@@ -503,7 +504,7 @@ type awayCompany struct {
 
 // next says what a rule will do with a company and when.
 func (g *gameRules) next(c awayCompany) (rule string, in int64) {
-	if c.protected || c.busy {
+	if c.protected || c.safe || c.busy {
 		return "", 0
 	}
 	try := func(key string, unit int64) {
@@ -534,10 +535,10 @@ func (g *gameRules) longestAway(all map[int]awayCompany, places int) int {
 	}
 	best := 0
 	for id, c := range all {
-		if c.open && !c.protected { // one that waits for a player is enough
+		if c.open && !c.protected && !c.safe { // one that waits for a player is enough
 			return 0
 		}
-		if c.protected || c.busy || c.idle < g.num("full_open")*secondsInDay {
+		if c.protected || c.safe || c.busy || c.idle < g.num("full_open")*secondsInDay {
 			continue
 		}
 		if b := all[best]; best == 0 || c.idle > b.idle || c.idle == b.idle && id < best {

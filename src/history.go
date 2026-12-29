@@ -260,7 +260,11 @@ type pastPlayer struct {
 	Last    time.Time `json:"last"`
 	Note    string    `json:"note"`
 	Role    string    `json:"role"`
-	Web     bool      `json:"web"`
+
+	Powers map[string]bool `json:"powers"` // set for the player, regardless of the role
+	Has    []string        `json:"has"`    // all together
+
+	Web bool `json:"web"`
 
 	Warnings []shownWarning `json:"warnings"`
 }
@@ -341,14 +345,14 @@ func (s *store) pastPlayers() ([]*pastPlayer, error) {
 		return nil, err
 	}
 	// Players from before the history are known by name only.
-	err = each(`SELECT pubkey,name,seen,note,role FROM players`, func(r *sql.Rows) error {
-		var key, name, note, role string
+	err = each(`SELECT pubkey,name,seen,note,role,powers FROM players`, func(r *sql.Rows) error {
+		var key, name, note, role, powers string
 		var seen time.Time
-		if err := r.Scan(&key, &name, &seen, &note, &role); err != nil {
+		if err := r.Scan(&key, &name, &seen, &note, &role, &powers); err != nil {
 			return err
 		}
 		p := get(key)
-		if p.Note, p.Role = note, role; p.Visits == 0 {
+		if p.Note, p.Role, p.Powers = note, role, readPowers(powers); p.Visits == 0 {
 			p.Name, p.Names, p.First, p.Last = name, []string{name}, seen, seen
 		}
 		return nil
@@ -496,13 +500,16 @@ func (s *server) getHistoryPlayers(w http.ResponseWriter, r *http.Request, _ *Ad
 	}
 	warned := s.rules.warningsNow()
 	for _, p := range list {
-		if p.Warnings = warned[p.Key]; p.Warnings == nil {
+		if p.Has = s.powersOf(p.Key); p.Powers == nil {
+			p.Powers = map[string]bool{}
+		}
+		if p.Warnings = warned[p.Key]; p.Warnings == nil || s.free(p.Key) { // the rules leave them alone now
 			p.Warnings = []shownWarning{}
 		}
 	}
 	var lines, visits int64
 	s.db.db.QueryRow(`SELECT (SELECT COUNT(*) FROM chat),(SELECT COUNT(*) FROM visits)`).Scan(&lines, &visits)
-	reply(w, map[string]any{"players": list, "days": s.db.historyDays(), "lines": lines, "visits": visits, "bans": s.rules.bansNow(), "tags": s.badges.all()})
+	reply(w, map[string]any{"players": list, "days": s.db.historyDays(), "lines": lines, "visits": visits, "bans": s.rules.bansNow(), "tags": s.badges.all(), "roles": s.roles.all(), "powers": powerNames})
 }
 
 func (s *server) getHistoryPlayer(w http.ResponseWriter, r *http.Request, _ *Admin) {
@@ -616,9 +623,9 @@ func historyText(name, key string, visits []*pastVisit, companies map[int]string
 
 func (s *server) postHistory(w http.ResponseWriter, r *http.Request, a *Admin) {
 	var in struct {
-		Action, Key, Note string
-		ID                int64
-		Days              int
+		Action, Key, Note, Rule string
+		ID                      int64
+		Days                    int
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -630,7 +637,7 @@ func (s *server) postHistory(w http.ResponseWriter, r *http.Request, a *Admin) {
 			_, err = db.Exec(query, args...)
 		}
 	}
-	if slices.Contains([]string{"player", "note", "pardon", "unban"}, in.Action) && (!validKey(in.Key) || in.Action != "player" && in.Key == noKey) {
+	if slices.Contains([]string{"player", "note", "pardon", "unban"}, in.Action) && (in.Rule != "" && !slices.Contains(warningRules(), in.Rule) || !validKey(in.Key) || in.Action != "player" && in.Key == noKey) {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
@@ -647,8 +654,11 @@ func (s *server) postHistory(w http.ResponseWriter, r *http.Request, a *Admin) {
 		s.rules.lift(r.Context(), func(b *autoBan) bool { return b.Key == in.Key })
 		s.log(a, "history_unban", "%s", s.db.playerName(in.Key))
 	case "pardon":
-		s.rules.pardon(ownKey(in.Key))
-		s.log(a, "history_pardon", "%s", s.db.playerName(in.Key))
+		s.rules.pardon(ownKey(in.Key), in.Rule)
+		s.log(a, "history_pardon", "%s", strings.TrimSuffix(s.db.playerName(in.Key)+", "+in.Rule, ", "))
+	case "pardon_all":
+		s.rules.pardon("", "")
+		s.log(a, "history_pardon", "–")
 	case "line":
 		run(`DELETE FROM chat WHERE id=?`, in.ID)
 		s.log(a, "history_line", "")
@@ -660,10 +670,10 @@ func (s *server) postHistory(w http.ResponseWriter, r *http.Request, a *Admin) {
 	case "player":
 		run(`DELETE c FROM chat c JOIN visits v ON v.id=c.visit WHERE v.pubkey=?`, ownKey(in.Key))
 		run(`DELETE FROM visits WHERE pubkey=?`, ownKey(in.Key))
-		run(`DELETE FROM players WHERE pubkey=? AND role=''`, in.Key) // a role lasts until it is taken away
+		run(`DELETE FROM players WHERE pubkey=? AND role='' AND powers=''`, in.Key) // a role and powers last until they are taken away
 		run(`UPDATE players SET note='' WHERE pubkey=?`, in.Key)
 		if in.Key != noKey {
-			s.rules.pardon(in.Key)
+			s.rules.pardon(in.Key, "")
 		}
 		h.again(func(v *visit) bool { return v.key == ownKey(in.Key) })
 		s.log(a, "history_player", "%s", in.Key[:min(8, len(in.Key))])
@@ -673,9 +683,9 @@ func (s *server) postHistory(w http.ResponseWriter, r *http.Request, a *Admin) {
 	case "all":
 		run(`DELETE FROM chat`)
 		run(`DELETE FROM visits`)
-		run(`DELETE FROM players WHERE role=''`)
+		run(`DELETE FROM players WHERE role='' AND powers=''`)
 		run(`UPDATE players SET note=''`)
-		s.rules.pardon("")
+		s.rules.pardon("", "")
 		h.again(func(*visit) bool { return true })
 		s.log(a, "history_all", "")
 	case "days":

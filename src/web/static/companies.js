@@ -143,8 +143,8 @@ const COLS = [['name', 'company', (c) => c.name], ['money', 'money', (c) => c.mo
 /** Marks a company that is open to everyone and the players who are in it now. */
 function companyTags(c) {
   const inside = S.clients.filter((x) => x.company === c.id).map((x) => x.name);
-  if (!c.open && !inside.length) return null;
-  return h('span', {class: 'name-tags'}, c.open ? h('span', {class: 'tag temporary', title: t('open_on')}, t('tag_open')) : null,
+  if (!c.open && !inside.length && !c.powers.length) return null;
+  return h('span', {class: 'name-tags'}, c.powers.length && S.game.powers ? h('span', {class: 'tag power', title: t('pow_name') + ': ' + c.powers.map((k) => t('pow_' + k)).join(', ')}, t('pow_tag')) : null, c.open ? h('span', {class: 'tag temporary', title: t('open_on')}, t('tag_open')) : null,
     inside.length ? h('span', {class: 'tag members', title: t('players_online') + ': ' + inside.join(', ')}, inside.length === 1 ? inside[0] : t('tag_members', inside.length)) : null);
 }
 function companyTable() {

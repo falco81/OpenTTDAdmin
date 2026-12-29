@@ -225,12 +225,12 @@ const EVENTS = {
   state(d) {
     const keys = (l) => l.map((c) => c.id + c.key).join(), other = keys(S.clients) !== keys(d.clients);
     if (other) peopleChanged();
-    const was = S.game.connected, editing = S.game.script, styled = S.game.styled;
+    const was = S.game.connected, editing = S.game.script, styled = S.game.styled, able = S.game.powers;
     S.game = d.game; S.clients = d.clients; S.companies = d.companies;
     refreshTop(); if (S.view === 'live' || S.over) drawLiveBar();
     if (was !== S.game.connected) { loadView().catch(() => {}); drawView(); return; }
     if (S.view === 'companies' && !S.pick && S.companies.length) loadView().catch(() => {});
-    if (['overview', 'quick', 'players', 'companies'].includes(S.view) || editing !== S.game.script || styled !== S.game.styled) refreshView();
+    if (['overview', 'quick', 'players', 'companies'].includes(S.view) || editing !== S.game.script || styled !== S.game.styled || able !== S.game.powers) refreshView();
     if (editing !== S.game.script && S.game.script) loadView().catch(() => {});
   },
   chat(m) {

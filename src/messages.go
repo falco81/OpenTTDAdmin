@@ -950,7 +950,7 @@ func (w *watcher) companies(s Snapshot, now time.Time, fresh bool, fire func(hap
 			}})
 		}
 		next := seenCompany{c, old.since, old.announced}
-		if old.Value != c.Value {
+		if old.Value != c.Value && !c.helped {
 			line("company_value", old.Value, c.Value, pounds(c.Value))
 		}
 		if old.vehicles() != next.vehicles() {
@@ -978,7 +978,7 @@ func (w *watcher) companies(s Snapshot, now time.Time, fresh bool, fire func(hap
 	// The leader changes only by being overtaken.
 	var best *seenCompany
 	for _, c := range w.firms {
-		if c.Value > 1 && (best == nil || c.Value > best.Value) {
+		if c.Value > 1 && !c.helped && (best == nil || c.Value > best.Value) {
 			best = c
 		}
 	}

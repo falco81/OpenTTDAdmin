@@ -4,24 +4,39 @@
  */
 function min(a, b) { return a < b ? a : b; }
 
-/* Tells the web interface what this script can do. 2: messages with styles. */
-const SCRIPT_VERSION = 2;
+/* Tells the web interface what this script can do. 2: messages with styles, 3: powers of companies. */
+const SCRIPT_VERSION = 3;
+
+/* Unlimited money: the account is filled up to this when less than a half is left. */
+const FULL_ACCOUNT = 1000000000;
+/* Powers end by themselves when the web interface has been silent for this many ticks, about 4 minutes. */
+const POWERS_LAST = 8000;
 
 class OpenTTDAdmin extends GSController {
 	requests = null; ///< Requests that wait for their turn.
 	windows = 0;     ///< Number of the last window shown to a player.
 	jobs = null;     ///< Slow work on many vehicles, done one vehicle at a time.
+	helped = null;   ///< Companies with powers: what is on and what has to be returned. Kept in saved games.
+	plan = null;     ///< Work for the powers that waits, one command each.
+	tried = null;    ///< Vehicle models by company: whether giving them has made them available.
+	heard = 0;       ///< When the web interface last said who has powers.
+	looked = -10000; ///< When the companies were last checked for work.
+	month = -1;      ///< Models may retire at the beginning of a month.
 
 	constructor() {
 		this.requests = [];
 		this.jobs = [];
+		this.helped = {};
+		this.plan = [];
+		this.tried = {};
 	}
 
-	function Save() { return {}; }
-	function Load(version, data) {}
+	function Save() { return { helped = this.helped }; }
+	function Load(version, data) { if ("helped" in data) this.helped = data.helped; }
 
 	function Start() {
 		GSAdmin.Send({ hello = 1, version = SCRIPT_VERSION });
+		this.heard = GSController.GetTick();
 		while (true) {
 			this.ReadEvents();
 			if (this.requests.len() > 0) {
@@ -36,7 +51,14 @@ class OpenTTDAdmin extends GSController {
 			} else if (this.jobs.len() > 0) {
 				this.WorkOnJob();
 			} else {
-				this.Sleep(1);
+				local busy = false;
+				try {
+					busy = this.WorkOnPowers();
+				} catch (e) {
+					GSLog.Error("powers: " + e);
+					this.plan = [];
+				}
+				if (!busy) this.Sleep(1);
 			}
 		}
 	}
@@ -82,6 +104,7 @@ class OpenTTDAdmin extends GSController {
 	function Handle(r) {
 		if (r.op == "ping") return null;
 		if (r.op == "message") return this.Message(r);
+		if (r.op == "powers") return this.SetPowers(r);
 		if (r.op.len() > 6 && r.op.slice(0, 6) == "world_") return this.World(r, r.op.slice(6));
 		local company = r.company - 1;
 		if (GSCompany.ResolveCompanyID(company) == GSCompany.COMPANY_INVALID) return "no_company";
@@ -132,6 +155,150 @@ class OpenTTDAdmin extends GSController {
 			}
 		}
 		return "unknown_request";
+	}
+
+	/** Takes over the list of companies with powers: [{ c = company, p = [names] }]. */
+	function SetPowers(r) {
+		local wanted = {};
+		foreach (x in r.list) {
+			local on = {};
+			foreach (p in x.p) on[p] <- true;
+			wanted[x.c - 1] <- on;
+		}
+		this.heard = GSController.GetTick();
+		foreach (id, on in wanted) {
+			if (!(id in this.helped)) this.helped[id] <- { on = {}, before = null, given = 0, models = {} };
+			foreach (p, _ in on) if (!(p in this.helped[id].on)) this.looked = -10000;
+		}
+		foreach (id, c in this.helped) c.on = id in wanted ? wanted[id] : {};
+		return null;
+	}
+
+	/** Does a small piece of work for the powers, so that requests never wait long. */
+	function WorkOnPowers() {
+		if (this.helped.len() == 0) return false;
+		local now = GSController.GetTick();
+		local gone = [];
+		foreach (id, c in this.helped) {
+			if (now - this.heard > POWERS_LAST) c.on = {};
+			if (GSCompany.ResolveCompanyID(id) == GSCompany.COMPANY_INVALID) {
+				gone.append(id);
+				continue;
+			}
+			this.KeepMoney(id, c);
+			if (c.on.len() == 0 && c.before == null && c.models.len() == 0) gone.append(id);
+		}
+		foreach (id in gone) {
+			delete this.helped[id];
+			if (id in this.tried) delete this.tried[id];
+		}
+		if (this.plan.len() > 0) {
+			local todo = this.plan.pop();
+			if (todo.id in this.helped) this.DoPlanned(todo, this.helped[todo.id]);
+			return true;
+		}
+		local month = GSDate.GetMonth(GSDate.GetCurrentDate());
+		foreach (id, c in this.helped) if (c.models.len() > 0 && !("engines" in c.on)) this.looked = -10000;
+		if (now - this.looked < 1000 && month == this.month) return false;
+		this.looked = now;
+		this.month = month;
+		foreach (id, c in this.helped) this.PlanWork(id, c);
+		return this.plan.len() > 0;
+	}
+
+	/** With unlimited money the profit of that time stays when it ends, the money that was added does not. */
+	function KeepMoney(id, c) {
+		local balance = GSCompany.GetBankBalance(id);
+		local delta = 0;
+		if ("money" in c.on) {
+			if (c.before == null) {
+				c.before = balance;
+				c.given = 0;
+			}
+			if (balance < FULL_ACCOUNT / 2) delta = FULL_ACCOUNT - balance;
+		} else if (c.before != null) {
+			local fair = balance - c.given;
+			if (fair < c.before) fair = c.before;
+			if (fair != balance && !GSCompany.ChangeBankBalance(id, fair - balance, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID)) return;
+			c.before = null;
+			c.given = 0;
+			return;
+		} else if ("safe" in c.on && balance < 0) {
+			delta = -balance;
+		}
+		if (delta != 0 && GSCompany.ChangeBankBalance(id, delta, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID) && c.before != null) c.given += delta;
+	}
+
+	/** Finds what has to be done for one company. The last ones are done first. */
+	function PlanWork(id, c) {
+		if ("towns" in c.on) {
+			local known = [];
+			foreach (t, _ in GSTownList()) {
+				if (GSTown.GetDetailedRating(t, id) >= 900) continue;
+				local todo = { id = id, what = "town", item = t };
+				if (GSTown.GetRating(t, id) == GSTown.TOWN_RATING_NONE) this.plan.append(todo);
+				else known.append(todo);
+			}
+			this.plan.extend(known);
+		}
+		if ("ads" in c.on) {
+			local towns = {};
+			{
+				local mode = GSCompanyMode(id);
+				foreach (s, _ in GSStationList(GSStation.STATION_ANY)) towns[GSStation.GetNearestTown(s)] <- true;
+			}
+			foreach (t, _ in towns) this.plan.append({ id = id, what = "ad", item = t });
+		}
+		if (!("engines" in c.on)) {
+			foreach (e, _ in c.models) this.plan.append({ id = id, what = "take", item = e });
+			return;
+		}
+		if (!(id in this.tried)) this.tried[id] <- {};
+		foreach (kind in [GSVehicle.VT_ROAD, GSVehicle.VT_WATER, GSVehicle.VT_AIR, GSVehicle.VT_RAIL]) {
+			foreach (e, _ in GSEngineList(kind)) {
+				// Mods hide models by an introduction in a far future.
+				if (e in this.tried[id] && !this.tried[id][e] || GSDate.GetYear(GSEngine.GetDesignDate(e)) > 5000 || this.CanBuild(id, e)) continue;
+				this.plan.append({ id = id, what = "give", item = e });
+			}
+		}
+	}
+
+	function CanBuild(id, e) {
+		local mode = GSCompanyMode(id);
+		local can = GSEngine.IsBuildable(e);
+		return can;
+	}
+
+	function DoPlanned(todo, c) {
+		local item = todo.item;
+		switch (todo.what) {
+			case "town":
+				if ("towns" in c.on) GSTown.ChangeRating(item, todo.id, 2000);
+				break;
+			case "ad":
+				if (!("ads" in c.on)) break;
+				this.AsCompany(todo.id, function():(item) {
+					if (GSTown.IsActionAvailable(item, GSTown.TOWN_ACTION_ADVERTISE_LARGE)) GSTown.PerformTownAction(item, GSTown.TOWN_ACTION_ADVERTISE_LARGE);
+					return null;
+				});
+				break;
+			case "give": {
+				if (!("engines" in c.on)) break;
+				// Everybody gets a model a year after its first date. Later one that nobody can buy has retired.
+				local retired = GSDate.GetCurrentDate() > GSEngine.GetDesignDate(item) + 430;
+				if (!GSEngine.EnableForCompany(item, todo.id)) break;
+				c.models[item] <- retired;
+				this.tried[todo.id][item] <- this.CanBuild(todo.id, item);
+				break;
+			}
+			case "take":
+				if ("engines" in c.on || !(item in c.models)) break;
+				// What has come for everybody in the meantime stays.
+				if (c.models[item] || !GSEngine.IsBuildable(item)) GSEngine.DisableForCompany(item, todo.id);
+				delete c.models[item];
+				if (todo.id in this.tried && item in this.tried[todo.id]) delete this.tried[todo.id][item];
+				break;
+		}
 	}
 
 	/** Send the rows in small groups; make(id) returns one row. */

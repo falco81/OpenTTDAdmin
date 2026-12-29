@@ -207,7 +207,7 @@ func (g *gameRules) mapIsOver(s Snapshot, l mapLife, starting func() int64, now 
 
 func richest(s Snapshot) (v int64) {
 	for _, c := range s.Companies {
-		if !c.AI {
+		if !c.AI && !c.helped {
 			v = max(v, c.Value)
 		}
 	}

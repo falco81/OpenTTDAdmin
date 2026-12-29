@@ -46,6 +46,7 @@ type server struct {
 	history      history
 	roles        roles
 	badges       badges
+	powers       powers
 	mods         mods
 	addons       addonStore
 	pictures     pictures
@@ -166,6 +167,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("POST /api/players", s.auth(s.postHistory))
 	m.HandleFunc("POST /api/players/role", s.auth(s.postRole))
 	m.HandleFunc("POST /api/players/tag", s.auth(s.postBadges))
+	m.HandleFunc("POST /api/players/powers", s.auth(s.postPowers))
+	m.HandleFunc("POST /api/roles", s.auth(s.postRoleDef))
 	m.HandleFunc("GET /api/rules", s.auth(s.getRules))
 	m.HandleFunc("POST /api/rules", s.auth(s.postRules))
 	m.HandleFunc("GET /api/backups", s.auth(s.getBackups))

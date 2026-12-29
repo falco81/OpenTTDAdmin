@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.24.0 (2026-12-29)
+
+* Players: own roles with a name, a description, a tag and rights: the rules do not apply, commands in the chat
+* Powers in the game for roles and for single players: unlimited money, invincible company, loved by towns, all vehicles
+  and popular stations. They switch on when the player is in a company and off when they leave. The running map has to be
+  saved and loaded again once, with the button on Players, Roles
+* Companies with powers do not take part in the contest, in messages about the richest company and in the value that
+  starts a new map
+* Warnings of players: reset a single one, all of a player or those of everybody. The numbers follow the current rules, also
+  after a limit was lowered. Resetting changes of the name also forgets the changes counted so far
+
 ## 1.23.0 (2026-12-28)
 
 * Updates: the server can build the live game and the map for another version of OpenTTD from its official source, before

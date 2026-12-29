@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -18,35 +21,215 @@ import (
 //	admin      the console of the game server without its password, commands in the chat, no rules
 //	moderator  commands in the chat, no rules
 //	trusted    the rules about players and the chat do not apply
+//
+// Administrators add roles of their own. Every role may have powers in the game, see powers.go.
 const (
 	roleAdmin     = "admin"
 	roleModerator = "moderator"
 	roleTrusted   = "trusted"
 )
 
+const (
+	rolesOption = "roles"
+	ownRoles    = 20 // at most
+)
+
+// roleDef describes a role. Name and About are empty for the ones that are always there.
+type roleDef struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	About    string   `json:"about"`
+	Free     bool     `json:"free"`     // the rules for players and the chat do not apply
+	Commands bool     `json:"commands"` // !kick and others in the chat
+	Powers   []string `json:"powers"`
+}
+
 type roles struct {
 	mu   sync.RWMutex
 	keys map[string]string
+	own  map[string]map[string]bool // powers set for single players
+	defs map[string]*roleDef
+	list []string // the order of defs
+	edit sync.Mutex
+}
+
+func standardRoles() []*roleDef {
+	return []*roleDef{{ID: roleAdmin, Free: true, Commands: true, Powers: []string{}}, {ID: roleModerator, Free: true, Commands: true, Powers: []string{}}, {ID: roleTrusted, Free: true, Powers: []string{}}}
+}
+
+func (r *roles) use(all []*roleDef) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.defs, r.list = map[string]*roleDef{}, nil
+	for _, d := range all {
+		r.defs[d.ID], r.list = d, append(r.list, d.ID)
+	}
+}
+
+func (r *roles) all() []*roleDef {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := []*roleDef{}
+	for _, id := range r.list {
+		d := *r.defs[id]
+		out = append(out, &d)
+	}
+	return out
+}
+
+func (r *roles) get(id string) *roleDef {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.defs[id]
+}
+
+// loadRoleDefs reads the roles themselves. The standard ones only remember their powers.
+func (s *server) loadRoleDefs() error {
+	all := standardRoles()
+	text, err := s.db.option(rolesOption)
+	if err != nil {
+		return err
+	}
+	saved := []*roleDef{}
+	if text != "" {
+		if err := json.Unmarshal([]byte(text), &saved); err != nil {
+			log.Printf("roles: %v", err)
+		}
+	}
+	for _, d := range saved {
+		if d == nil || d.ID == "" {
+			continue
+		}
+		d.Powers = tidyPowers(d.Powers)
+		if i := slices.IndexFunc(all, func(x *roleDef) bool { return x.ID == d.ID }); i >= 0 {
+			all[i].Powers = d.Powers
+		} else {
+			all = append(all, d)
+		}
+	}
+	s.roles.use(all)
+	return nil
+}
+
+// free tells whether the rules for players leave somebody alone.
+func (s *server) free(key string) bool {
+	d := s.roles.get(s.roleOf(key))
+	return d != nil && d.Free
+}
+
+func (s *server) mayCommand(key string) bool {
+	d := s.roles.get(s.roleOf(key))
+	return d != nil && d.Commands
+}
+
+// postRoleDef creates, changes or deletes a role.
+func (s *server) postRoleDef(w http.ResponseWriter, r *http.Request, a *Admin) {
+	var in struct {
+		roleDef
+		Action string
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	s.roles.edit.Lock()
+	defer s.roles.edit.Unlock()
+	all := s.roles.all()
+	at := slices.IndexFunc(all, func(d *roleDef) bool { return d.ID == in.ID })
+	standard := slices.ContainsFunc(standardRoles(), func(d *roleDef) bool { return d.ID == in.ID })
+	if at < 0 && (in.ID != "" || in.Action != "save") || standard && in.Action != "save" || in.Action != "save" && in.Action != "delete" {
+		fail(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	said := in.ID
+	if in.Action == "delete" {
+		said = all[at].Name
+		if _, err := s.db.db.Exec(`UPDATE players SET role='' WHERE role=?`, in.ID); err != nil {
+			oops(w, err)
+			return
+		}
+		all = slices.Delete(all, at, at+1)
+	} else if d := in.roleDef; standard {
+		all[at].Powers = tidyPowers(d.Powers)
+	} else {
+		d.Name, d.About, d.Powers = cleanText(d.Name), cleanText(d.About), tidyPowers(d.Powers)
+		if n := utf8.RuneCountInString(d.Name); n < 1 || n > 30 || utf8.RuneCountInString(d.About) > 200 {
+			fail(w, http.StatusBadRequest, "role_name")
+			return
+		}
+		taken := []string{"admin", "server admin", "správce serveru", "moderator", "moderátor", "trusted player", "důvěryhodný hráč"}
+		for _, x := range all {
+			if x.ID != d.ID && x.Name != "" {
+				taken = append(taken, strings.ToLower(x.Name))
+			}
+		}
+		if slices.Contains(taken, strings.ToLower(d.Name)) {
+			fail(w, http.StatusConflict, "role_taken")
+			return
+		}
+		if said = d.Name; at >= 0 {
+			all[at] = &d
+		} else if len(all)-len(standardRoles()) >= ownRoles {
+			fail(w, http.StatusConflict, "role_many")
+			return
+		} else {
+			b := make([]byte, 6)
+			rand.Read(b)
+			d.ID = "r" + hex.EncodeToString(b)
+			in.ID = d.ID
+			all = append(all, &d)
+		}
+	}
+	b, err := json.Marshal(all)
+	if err == nil {
+		err = s.db.setOption(rolesOption, string(b))
+	}
+	if err == nil {
+		s.roles.use(all)
+		err = s.loadRoles()
+	}
+	if err == nil && in.Action == "delete" {
+		err = s.setBadge(in.ID, "", true)
+	}
+	if err != nil {
+		oops(w, err)
+		return
+	}
+	s.log(a, "role_"+in.Action, "%s", said)
+	s.hub.broadcast("history", nil)
+	reply(w, map[string]string{"id": in.ID})
 }
 
 func (s *server) loadRoles() error {
-	rows, err := s.db.db.Query(`SELECT pubkey,role FROM players WHERE role<>''`)
+	rows, err := s.db.db.Query(`SELECT pubkey,role,powers FROM players WHERE role<>'' OR powers<>''`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	keys := map[string]string{}
+	keys, own := map[string]string{}, map[string]map[string]bool{}
 	for rows.Next() {
-		var k, r string
-		if err := rows.Scan(&k, &r); err != nil {
+		var k, r, p string
+		if err := rows.Scan(&k, &r, &p); err != nil {
 			return err
 		}
-		keys[k] = r
+		if r != "" {
+			keys[k] = r
+		}
+		if p != "" {
+			own[k] = readPowers(p)
+		}
 	}
 	s.roles.mu.Lock()
-	s.roles.keys = keys
+	s.roles.keys, s.roles.own = keys, own
 	s.roles.mu.Unlock()
 	return rows.Err()
+}
+
+func readPowers(text string) map[string]bool {
+	out := map[string]bool{}
+	if text != "" && json.Unmarshal([]byte(text), &out) != nil {
+		out = map[string]bool{}
+	}
+	return out
 }
 
 func (s *server) roleOf(key string) string {
@@ -79,7 +262,7 @@ func (s *server) postRole(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	in.Key = strings.ToUpper(in.Key)
-	if in.Key == noKey || !validKey(in.Key) || !slices.Contains([]string{"", roleAdmin, roleModerator, roleTrusted}, in.Role) {
+	if in.Key == noKey || !validKey(in.Key) || in.Role != "" && s.roles.get(in.Role) == nil {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
@@ -105,11 +288,26 @@ func (s *server) postRole(w http.ResponseWriter, r *http.Request, a *Admin) {
 		oops(w, err)
 		return
 	}
-	s.log(a, "player_role", "%s: %s", name, map[bool]string{true: "–", false: in.Role}[in.Role == ""])
+	d := s.roles.get(in.Role)
+	title := in.Role
+	if d == nil {
+		title = "–"
+	} else if d.Name != "" {
+		title = d.Name
+	}
+	s.log(a, "player_role", "%s: %s", name, title)
 	for _, c := range s.game.snapshot().Clients {
-		if c.Key == in.Key && in.Role != "" && in.Role != old && in.Role != roleTrusted {
-			s.game.tell(c.ID, "You are now "+map[string]string{roleAdmin: "an administrator", roleModerator: "a moderator"}[in.Role]+" of this server. Write !help to the server.")
+		if c.Key != in.Key || d == nil || in.Role == old || in.Role == roleTrusted {
+			continue
 		}
+		said := map[string]string{roleAdmin: "You are now an administrator of this server.", roleModerator: "You are now a moderator of this server."}[in.Role]
+		if said == "" {
+			said = "Your role on this server is now: " + d.Name + "."
+		}
+		if d.Commands {
+			said += " Write !help to the server."
+		}
+		s.game.tell(c.ID, said)
 	}
 	s.hub.broadcast("history", nil)
 	reply(w, map[string]bool{"ok": true})
@@ -148,8 +346,7 @@ func findPlayer(text string, list []Client) (who Client, reason string, ok bool)
 }
 
 func (s *server) runStaffCommand(ctx context.Context, who Client, cmd, rest string) []string {
-	role := s.roleOf(who.Key)
-	if role != roleAdmin && role != roleModerator {
+	if !s.mayCommand(who.Key) {
 		return []string{"You may not do this."}
 	}
 	const broken = "This does not work right now."
@@ -166,8 +363,7 @@ func (s *server) runStaffCommand(ctx context.Context, who Client, cmd, rest stri
 		if !ok {
 			return []string{"There is no such player. Write the whole name or # and the number of the client."}
 		}
-		other := s.roleOf(c.Key)
-		if c.ID == who.ID || c.Web || other == roleAdmin || other == roleModerator && role != roleAdmin {
+		if c.ID == who.ID || c.Web || s.roleOf(c.Key) == roleAdmin || s.mayCommand(c.Key) && s.roleOf(who.Key) != roleAdmin {
 			return []string{"You may not do this to " + c.Name + "."}
 		}
 		line := fmt.Sprintf("%s %d", cmd[1:], c.ID)
