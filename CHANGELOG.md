@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.1 (2027-01-01)
+
+* Players: flags, addresses, countries and roles are in columns below each other, also on a phone. Addresses without
+  a known country have an empty flag
+
 ## 1.25.0 (2027-01-01)
 
 * Players: flags of countries at IPv4 and IPv6 addresses, in the list, on the card of a player, at visits and at banned

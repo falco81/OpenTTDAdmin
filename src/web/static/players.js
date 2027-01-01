@@ -44,7 +44,8 @@ function countryName(ip) {
 }
 function flag(ip) {
   const c = COUNTRIES.get(ip), name = countryName(ip);
-  return c ? h('img', {class: 'flag', src: `flags/${c.toLowerCase()}.svg`, alt: name, title: name, width: '20', height: '15', onerror: (e) => e.target.replaceWith(h('span', {class: 'tag', title: name}, c))}) : null;
+  if (!c) return h('span', {class: 'flag none', title: t('geo_unknown')});
+  return h('img', {class: 'flag', src: `flags/${c.toLowerCase()}.svg`, alt: name, title: name, width: '20', height: '15', onerror: (e) => e.target.replaceWith(h('span', {class: 'flag none', title: name}))});
 }
 
 async function loadPlayers() {
@@ -181,7 +182,7 @@ function peopleList() {
     const c = clientOf(p.key)[0];
     return h('li', {}, h('button', {type: 'button', class: 'person', 'aria-pressed': String(p.key === S.person), 'data-focus': 'person-' + p.key, onclick: act(() => pickPerson(p.key)), oncontextmenu: contextMenu(() => personItems(p))}, face(p),
       h('span', {class: 'who'}, h('span', {class: 'line'}, h('b', {}, personName(p)), banOf(p) ? h('span', {class: 'tag bad'}, t('pl_banned')) : warnTag(p)), h('span', {class: 'soft hint'}, c ? companyName(c.company) : t('last_seen', ago(p.last)), p.lines ? ' · ' + t('pl_lines_n', num(p.lines)) : '')),
-      h('span', {class: 'side'}, roleTag(p.role), h('span', {class: 'soft hint ip'}, p.web || c && c.web ? t('web_client') : [flag(p.ip), h('span', {title: p.ip}, p.ip)]))));
+      h('span', {class: 'side'}, roleTag(p.role), h('span', {class: 'soft hint ip'}, p.web || c && c.web ? [icon('live'), h('span', {}, t('web_client'))] : [flag(p.ip), h('span', {title: p.ip}, p.ip)]))));
   };
   return h('section', {class: 'sheet people'}, h('div', {class: 'people-top'}, find,
     h('div', {class: 'chips'}, ['all', 'online', 'warned', 'role', 'note'].map((k) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(S.peopleWho === k), 'data-focus': 'who-' + k, onclick: () => { S.peopleWho = k; drawView(); }}, t('pl_who_' + k), h('span', {class: 'soft'}, num(count[k]))))), S.peopleWho === 'warned' && count.warned ? button(t('pl_pardon_all'), pardonAll, 'small', {'data-focus': 'pardon-all'}) : null),
@@ -232,7 +233,7 @@ function timeline(p, d) {
 }
 function addresses(p, d) {
   if (!d.addresses.length) return h('div', {class: 'empty'}, t(p.web ? 'pl_only_web' : 'pl_no_address'));
-  return d.addresses.map((a) => h('div', {class: 'pl-addr'}, h('div', {class: 'row'}, flag(a.ip), h('code', {}, a.ip), countryName(a.ip) ? h('span', {}, countryName(a.ip)) : null, a.local ? h('span', {class: 'tag'}, t('pl_local')) : null, h('span', {class: 'grow'}), copyButton(() => a.ip, 'ip-' + a.ip, 'copy_address'), more(() => [a.ip, a.local ? false : [t('pl_whois'), () => window.open('https://stat.ripe.net/resource/' + encodeURIComponent(a.ip), '_blank', 'noopener')], [t('ban'), () => banAddress(a.ip), 'bad']], 'ipm-' + a.ip)),
+  return d.addresses.map((a) => h('div', {class: 'pl-addr'}, h('div', {class: 'pl-ip'}, flag(a.ip), h('code', {}, a.ip), h('span', {}, a.local ? h('span', {class: 'tag'}, t('pl_local')) : countryName(a.ip)), copyButton(() => a.ip, 'ip-' + a.ip, 'copy_address'), more(() => [a.ip, a.local ? false : [t('pl_whois'), () => window.open('https://stat.ripe.net/resource/' + encodeURIComponent(a.ip), '_blank', 'noopener')], [t('ban'), () => banAddress(a.ip), 'bad']], 'ipm-' + a.ip)),
     a.host ? h('div', {class: 'soft hint host'}, a.host) : null, h('div', {class: 'soft hint'}, t('pl_address_visits', num(a.visits), ago(a.last))),
     a.others.length ? h('div', {class: 'row hint'}, h('span', {class: 'soft'}, t('pl_same_address')), a.others.map((o) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(o.key))}, o.key === NO_KEY ? t('pl_unknown') : o.name))) : null));
 }
@@ -259,7 +260,7 @@ function personCard() {
       h('span', {class: 'soft hint'}, w.rule === 'auto_ban' ? (w.count === w.of - 1 ? t('pl_warn_ban') + ' ' : '') : w.count >= w.of ? t('pl_warn_last') + ' ' : '', w.until ? t('pl_warn_until', new Date(w.until) - Date.now() < 86400000 ? clock(w.until) : when(w.until)) : t('pl_warn_never')))),
       warningsOf(p).length > 1 ? h('div', {class: 'warned-row'}, h('span'), h('span'), button(t('pl_pardon_every'), pardon(p), 'small', {'data-focus': 'pardon'})) : null)] : null,
     h('dt', {}, t('pl_note')), h('dd', {class: 'row'}, h('span', {class: 'note-text' + (p.note ? '' : ' soft')}, p.note || t('pl_no_note')), button(t('edit'), act(() => editNote(p)), 'small', {'data-focus': 'pn'})))),
-  d ? h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('pl_addresses'))), addresses(p, d)) : null,
+  d ? h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('pl_addresses'))), h('div', {class: 'pl-list'}, addresses(p, d))) : null,
   d ? timeline(p, d) : h('section', {class: 'sheet'}, h('div', {class: 'empty'}, t('loading'))));
 }
 
