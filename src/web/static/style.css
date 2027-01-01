@@ -583,3 +583,5 @@ main #panel-head .icon:hover{border-color:var(--rail-soft)}
 .live-odd{color:var(--amber);gap:10px;flex-wrap:wrap}
 .build-auto{border-top:1px solid var(--line)}.build-auto .switch{flex:none}.build-auto label{gap:14px;flex-wrap:nowrap}
 @container page (max-width:596px){.build-row{flex-wrap:wrap}.build-row .grow{flex-basis:100%}.build-row .btn{width:100%}}
+.flag{width:20px;height:15px;flex:none;border-radius:2px;box-shadow:0 0 0 1px rgba(128,128,128,.45);object-fit:cover}.ip{display:inline-flex;align-items:center;gap:7px}
+.side .ip{max-width:175px}.side .ip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}

@@ -50,6 +50,7 @@ type server struct {
 	mods         mods
 	addons       addonStore
 	pictures     pictures
+	geo          geo
 	quit         func() // ends the service, systemd starts it again
 }
 
@@ -139,6 +140,7 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("POST /api/profile", s.auth(s.postProfile))
 	m.HandleFunc("GET /api/update", s.auth(s.getUpdate))
 	m.HandleFunc("POST /api/update", s.auth(s.postUpdate))
+	m.HandleFunc("POST /api/countries", s.auth(s.postCountries))
 
 	m.HandleFunc("GET /api/addons", s.auth(s.getAddons))
 	m.HandleFunc("POST /api/addons", s.auth(s.postAddons))

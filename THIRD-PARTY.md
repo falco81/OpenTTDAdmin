@@ -16,6 +16,15 @@ Under the GPL, version 2:
 | Names and descriptions of settings | `src/web/static/settings.json`, `tools/data` | generated from OpenTTD |
 | Fonts OpenTTD Sans, Serif, Mono and Small | `src/web/static/fonts` | [OpenTTD-TTF](https://github.com/zephyris/openttd-ttf) |
 
+Under other licenses:
+
+| Part | Where | License |
+| --- | --- | --- |
+| Flags of countries from [flag-icons](https://github.com/lipis/flag-icons) | `src/web/static/flags` | MIT, see [LICENSES/flag-icons-MIT.txt](LICENSES/flag-icons-MIT.txt) |
+
+The database of countries is not part of the package. The server downloads `user-country` of
+[ip-location-db](https://github.com/sapics/ip-location-db), which is in the public domain (PDDL).
+
 Libraries of the web service, each with its license in `src/vendor`:
 
 * filippo.io/edwards25519 (BSD-3-Clause)

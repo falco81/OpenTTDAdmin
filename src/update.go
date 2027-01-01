@@ -542,6 +542,7 @@ func (s *server) getUpdate(w http.ResponseWriter, r *http.Request, _ *Admin) {
 		},
 		"client":   s.clientStatus(have, next),
 		"pictures": map[string]any{"plan": s.db.plan("pictures")},
+		"geo":      s.geoStatus(),
 		"mods":     map[string]any{"plan": s.db.plan("mods"), "found": s.lastCheck(r.Context(), "mods")},
 	})
 }
@@ -561,7 +562,7 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 		return
 	}
 	game := in.Kind == "game"
-	if !game && in.Kind != "mods" && !(in.Kind == "pictures" && in.Action == "plan") {
+	if !game && in.Kind != "mods" && !(in.Kind == "pictures" && in.Action == "plan") && in.Kind != "geo" {
 		in.Kind = "app"
 	}
 	switch in.Action {
@@ -587,8 +588,13 @@ func (s *server) postUpdate(w http.ResponseWriter, r *http.Request, a *Admin) {
 			oops(w, err)
 			return
 		}
-		s.log(a, "update_plan", "%s: %s %s", map[string]string{"app": "OpenTTDAdmin", "game": "OpenTTD", "mods": "mods", "pictures": "pictures of mods"}[in.Kind], in.Plan.Every, in.Plan.Time)
+		s.log(a, "update_plan", "%s: %s %s", map[string]string{"app": "OpenTTDAdmin", "game": "OpenTTD", "mods": "mods", "pictures": "pictures of mods", "geo": "countries of addresses"}[in.Kind], in.Plan.Every, in.Plan.Time)
 	case "check":
+		if in.Kind == "geo" {
+			s.updateGeo(context.WithoutCancel(r.Context()))
+			reply(w, map[string]bool{"ok": true})
+			return
+		}
 		f, err := s.check(r.Context(), in.Kind, false)
 		var e *updateError
 		if errors.As(err, &e) {

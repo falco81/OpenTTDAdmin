@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.25.0 (2027-01-01)
+
+* Players: flags of countries at IPv4 and IPv6 addresses, in the list, on the card of a player, at visits and at banned
+  addresses. Searching also finds the name of a country
+* Updates: the database of countries is downloaded and updated by itself every week, at another time or only by hand.
+  It is stored on the server and addresses are never sent anywhere
+
 ## 1.24.0 (2026-12-29)
 
 * Players: own roles with a name, a description, a tag and rights: the rules do not apply, commands in the chat

@@ -427,6 +427,9 @@ After 8 wrong passwords within 10 minutes further attempts from that address are
 * A join password set in the interface is passed through the game console and appears in the system log.
 * Players in the browser client share the address 127.0.0.1, so they can be kicked but not banned.
 
+* Flags at addresses come from the database `user-country` of [ip-location-db](https://github.com/sapics/ip-location-db).
+  The server downloads it from GitHub every week (**Updates**, **Countries of players**) into `/var/lib/OpenTTDAdmin/geo` and
+  checks its SHA-256 checksum. Addresses are looked up on the server only. The country is an estimate.
 * The history of players keeps names, public keys, addresses, times of visits and the chat for one year. The period can be
   changed and everything deleted on the page Players under **Stored history**. These are personal data: tell your players
   about it. Backups contain them too, and still do after they are deleted here.

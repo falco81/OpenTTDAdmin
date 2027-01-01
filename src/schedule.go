@@ -196,6 +196,7 @@ func (s *server) watchUpdates(ctx context.Context) {
 		}
 		s.pictures.planned(time.Now())
 		s.autoClient(ctx)
+		s.planGeo(ctx, time.Now())
 		for _, kind := range []string{"app", "game", "mods"} {
 			before := s.lastCheck(ctx, kind)
 			// Another version of the game may need other versions of mods.

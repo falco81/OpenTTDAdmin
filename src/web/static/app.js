@@ -221,6 +221,7 @@ const EVENTS = {
   rules() { if (S.view === 'rules') loadRules().then(() => { if (S.view === 'rules' && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); },
   messages() { if (S.view === 'messages') loadMessages().then(() => { if (S.view === 'messages' && !S.tpl && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); },
   backups() { loadBackups().then(() => { if (S.view === 'backups') refreshView(); }).catch(() => {}); },
+  countries() { COUNTRIES.clear(); if (S.view === 'players') loadPlayers().then(refreshView).catch(() => {}); },
   updates() { loadUpdate().then(() => { if (S.view === 'updates') refreshView(); }).catch(() => {}); },
   state(d) {
     const keys = (l) => l.map((c) => c.id + c.key).join(), other = keys(S.clients) !== keys(d.clients);

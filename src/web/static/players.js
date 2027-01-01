@@ -28,8 +28,28 @@ function face(p, big) {
   return h('span', {class: 'face' + (big ? ' big' : '') + (on ? ' on' : ''), 'aria-hidden': 'true'}, p.key === NO_KEY ? '?' : [...(p.name || '?')][0].toUpperCase());
 }
 
+/* ---- countries of addresses ---- */
+const COUNTRIES = new Map(); // address: code, null when it is not known
+async function loadCountries(ips) {
+  const ask = [...new Set(ips)].filter((ip) => ip && !COUNTRIES.has(ip));
+  for (let i = 0; i < ask.length; i += 1000) {
+    const part = ask.slice(i, i + 1000), found = await api('countries', {ips: part});
+    part.forEach((ip) => COUNTRIES.set(ip, found[ip] || null));
+  }
+}
+function countryName(ip) {
+  const c = COUNTRIES.get(ip);
+  if (!c) return '';
+  try { return new Intl.DisplayNames(locale(), {type: 'region'}).of(c); } catch (e) { return c; }
+}
+function flag(ip) {
+  const c = COUNTRIES.get(ip), name = countryName(ip);
+  return c ? h('img', {class: 'flag', src: `flags/${c.toLowerCase()}.svg`, alt: name, title: name, width: '20', height: '15', onerror: (e) => e.target.replaceWith(h('span', {class: 'tag', title: name}, c))}) : null;
+}
+
 async function loadPlayers() {
   const [people, bans] = await Promise.all([api('players'), S.game.connected ? api('bans') : []]);
+  await loadCountries(people.players.filter((p) => !p.web).flatMap((p) => p.ips).concat(bans.map((b) => b.address))).catch(() => {});
   S.people = people; S.bans = bans;
   if (S.person && !personOf(S.person)) { S.person = S.personData = null; S.personPicked = false; }
   if (!S.person) { const first = filteredPeople()[0]; S.person = first ? first.key : null; }
@@ -71,7 +91,7 @@ async function postPeople(body, done) { await api('players', body); toast(t(done
 function filteredPeople() {
   const q = S.peopleFind.trim().toLowerCase();
   return S.people.players.filter((p) => (S.peopleWho === 'online' ? clientOf(p.key).length : S.peopleWho === 'role' ? p.role : S.peopleWho === 'note' ? p.note : S.peopleWho === 'warned' ? warningsOf(p).length : true)
-    && (!q || p.names.some((n) => n.toLowerCase().includes(q)) || p.ips.some((i) => i.toLowerCase().includes(q)) || p.key.toLowerCase().startsWith(q) || p.note.toLowerCase().includes(q)))
+    && (!q || p.names.some((n) => n.toLowerCase().includes(q)) || p.ips.some((i) => i.toLowerCase().includes(q) || countryName(i).toLowerCase().includes(q)) || p.key.toLowerCase().startsWith(q) || p.note.toLowerCase().includes(q)))
     .sort((a, b) => (clientOf(b.key).length ? 1 : 0) - (clientOf(a.key).length ? 1 : 0) || new Date(b.last) - new Date(a.last));
 }
 
@@ -161,7 +181,7 @@ function peopleList() {
     const c = clientOf(p.key)[0];
     return h('li', {}, h('button', {type: 'button', class: 'person', 'aria-pressed': String(p.key === S.person), 'data-focus': 'person-' + p.key, onclick: act(() => pickPerson(p.key)), oncontextmenu: contextMenu(() => personItems(p))}, face(p),
       h('span', {class: 'who'}, h('span', {class: 'line'}, h('b', {}, personName(p)), banOf(p) ? h('span', {class: 'tag bad'}, t('pl_banned')) : warnTag(p)), h('span', {class: 'soft hint'}, c ? companyName(c.company) : t('last_seen', ago(p.last)), p.lines ? ' · ' + t('pl_lines_n', num(p.lines)) : '')),
-      h('span', {class: 'side'}, roleTag(p.role), h('span', {class: 'soft hint'}, p.web || c && c.web ? t('web_client') : p.ip))));
+      h('span', {class: 'side'}, roleTag(p.role), h('span', {class: 'soft hint ip'}, p.web || c && c.web ? t('web_client') : [flag(p.ip), h('span', {title: p.ip}, p.ip)]))));
   };
   return h('section', {class: 'sheet people'}, h('div', {class: 'people-top'}, find,
     h('div', {class: 'chips'}, ['all', 'online', 'warned', 'role', 'note'].map((k) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(S.peopleWho === k), 'data-focus': 'who-' + k, onclick: () => { S.peopleWho = k; drawView(); }}, t('pl_who_' + k), h('span', {class: 'soft'}, num(count[k]))))), S.peopleWho === 'warned' && count.warned ? button(t('pl_pardon_all'), pardonAll, 'small', {'data-focus': 'pardon-all'}) : null),
@@ -193,7 +213,7 @@ function visitOf(v, p) {
   const end = !live && v.reason && !['gone'].includes(v.reason) ? h('span', {class: 'tag ' + (BAD_ENDS.includes(v.reason) ? 'bad' : 'warn')}, t('end_' + v.reason)) : null;
   if (show === 'chat' && !lines.some(mine) || show === 'trouble' && !lines.length && !BAD_ENDS.includes(v.reason)) return null;
   return h('article', {class: 'visit' + (live ? ' live' : '')}, h('header', {},
-    h('b', {}, `${clock(v.start)} – ${live ? t('pl_now') : clock(v.end)}`), h('span', {class: 'soft'}, seconds < 60 ? t('pl_moment') : duration(seconds)), h('span', {class: 'soft addr'}, v.web ? t('web_client') : v.ip), v.name !== p.name ? h('span', {class: 'tag'}, v.name) : null, end, h('span', {class: 'grow'}),
+    h('b', {}, `${clock(v.start)} – ${live ? t('pl_now') : clock(v.end)}`), h('span', {class: 'soft'}, seconds < 60 ? t('pl_moment') : duration(seconds)), h('span', {class: 'soft addr ip'}, v.web ? t('web_client') : [flag(v.ip), h('span', {}, v.ip)]), v.name !== p.name ? h('span', {class: 'tag'}, v.name) : null, end, h('span', {class: 'grow'}),
     more(() => [when(v.start), v.web ? false : [t('copy_address'), () => copyText(v.ip)], [t('pl_delete_visit'), () => deleteVisit(v), 'bad']], 'visit-' + v.id)),
   v.earlier && ['all', 'chat'].includes(show) ? h('div', {}, button(t('older'), act(async () => { const x = await api(`players/record?visit=${v.id}&before=${v.all[0].id}`); v.all = x.lines.concat(v.all); v.earlier = x.more; v.grown = true; drawView(); }), 'small', {'data-focus': 'earlier-' + v.id})) : null,
   lines.length ? h('div', {class: 'tls'}, lines.map((m) => logLine(m, {own: p.key}))) : null);
@@ -212,7 +232,7 @@ function timeline(p, d) {
 }
 function addresses(p, d) {
   if (!d.addresses.length) return h('div', {class: 'empty'}, t(p.web ? 'pl_only_web' : 'pl_no_address'));
-  return d.addresses.map((a) => h('div', {class: 'pl-addr'}, h('div', {class: 'row'}, h('code', {}, a.ip), a.local ? h('span', {class: 'tag'}, t('pl_local')) : null, h('span', {class: 'grow'}), copyButton(() => a.ip, 'ip-' + a.ip, 'copy_address'), more(() => [a.ip, a.local ? false : [t('pl_whois'), () => window.open('https://stat.ripe.net/resource/' + encodeURIComponent(a.ip), '_blank', 'noopener')], [t('ban'), () => banAddress(a.ip), 'bad']], 'ipm-' + a.ip)),
+  return d.addresses.map((a) => h('div', {class: 'pl-addr'}, h('div', {class: 'row'}, flag(a.ip), h('code', {}, a.ip), countryName(a.ip) ? h('span', {}, countryName(a.ip)) : null, a.local ? h('span', {class: 'tag'}, t('pl_local')) : null, h('span', {class: 'grow'}), copyButton(() => a.ip, 'ip-' + a.ip, 'copy_address'), more(() => [a.ip, a.local ? false : [t('pl_whois'), () => window.open('https://stat.ripe.net/resource/' + encodeURIComponent(a.ip), '_blank', 'noopener')], [t('ban'), () => banAddress(a.ip), 'bad']], 'ipm-' + a.ip)),
     a.host ? h('div', {class: 'soft hint host'}, a.host) : null, h('div', {class: 'soft hint'}, t('pl_address_visits', num(a.visits), ago(a.last))),
     a.others.length ? h('div', {class: 'row hint'}, h('span', {class: 'soft'}, t('pl_same_address')), a.others.map((o) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(o.key))}, o.key === NO_KEY ? t('pl_unknown') : o.name))) : null));
 }
@@ -299,7 +319,7 @@ function banList() {
   const auto = (b) => S.people.bans.find((x) => x.address && x.ip === b.address);
   const byKey = S.people.bans.filter((x) => !x.address).map((x) => h('tr', {}, h('td', {class: 'nowrap'}, h('span', {class: 'soft'}, t('pl_ban_key'))), h('td', {}, h('div', {class: 'row'}, h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(x.key))}, x.name), h('span', {class: 'soft hint'}, banUntil(x)))), h('td', {class: 'num'}, button(t('unban'), unbanKey(x.key), 'small'))));
   return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('bans')), S.game.connected ? button(t('pl_ban_new'), add, 'small') : null),
-    S.bans && S.bans.length || byKey.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, byKey, (S.bans || []).map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {class: 'nowrap'}, h('code', {}, b.address)), h('td', {}, h('div', {class: 'row'}, names(b).map((p) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(p.key))}, personName(p))), auto(b) ? h('span', {class: 'soft hint'}, banUntil(auto(b))) : null)), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans')));
+    S.bans && S.bans.length || byKey.length ? h('div', {class: 'table'}, h('table', {}, h('tbody', {}, byKey, (S.bans || []).map((b) => h('tr', {oncontextmenu: contextMenu(() => [b.address, [t('unban'), unban(b)], [t('copy_address'), () => copyText(b.address)]])}, h('td', {class: 'nowrap'}, h('span', {class: 'ip'}, flag(b.address), h('code', {}, b.address))), h('td', {}, h('div', {class: 'row'}, names(b).map((p) => h('button', {type: 'button', class: 'chip', onclick: act(() => pickPerson(p.key))}, personName(p))), auto(b) ? h('span', {class: 'soft hint'}, banUntil(auto(b))) : null)), h('td', {class: 'num'}, button(t('unban'), unban(b), 'small'))))))) : h('div', {class: 'empty'}, t('no_bans')));
 }
 const TAGS = {admin: ['[Admin]', '[A]', '«A»', '©', '§'], moderator: ['[Mod]', '[M]', '«M»', '®', '¤'], trusted: ['[VIP]', '[+]', '«+»', '·', '™']};
 /** Tags offered for a role of our own, made of its name. */

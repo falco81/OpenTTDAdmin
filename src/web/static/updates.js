@@ -8,7 +8,7 @@ const BUILD_STEPS = [['tools', 'cb_tools'], ['source', 'cb_source'], ['compiler'
 const INSTALL_STEPS = [['start', 'upd_start'], ['download', 'upd_download'], ['verify', 'gup_verify'], ['install', 'gin_files'], ['restart', 'gin_start']];
 const firstTime = (kind, j) => kind === 'game' && !j.from; // the first installation has no version before it
 const PRODUCT = {app: 'OpenTTDAdmin', game: 'gup_server'};
-const productOf = (kind) => (kind === 'game' ? S.update.game : kind === 'mods' || kind === 'pictures' ? S.update[kind] : S.update);
+const productOf = (kind) => (kind === 'game' ? S.update.game : kind === 'mods' || kind === 'pictures' || kind === 'geo' ? S.update[kind] : S.update);
 const modUpdatesFound = () => { const f = S.update && S.update.mods.found; return f ? (f.mods || []).concat(f.addons || []) : []; };
 const updateRunning = (kind) => !!(S.update && productOf(kind).job && UPDATE_STEPS[kind].some(([s]) => s === productOf(kind).job.state));
 const foundIn = (p) => (p.found && (p.found.releases || p.found.games)) || [];
@@ -155,7 +155,7 @@ function clientPanel() {
 }
 /** When to look for new versions. Every change is saved at once. */
 function planRow(kind) {
-  const plan = {...productOf(kind).plan}, label = kind === 'game' ? t(PRODUCT.game) : kind === 'mods' ? t('mods') : kind === 'pictures' ? t('pic_plan') : PRODUCT.app;
+  const plan = {...productOf(kind).plan}, label = kind === 'game' ? t(PRODUCT.game) : kind === 'mods' ? t('mods') : kind === 'pictures' || kind === 'geo' ? t('pic_plan') : PRODUCT.app;
   const save = (change) => act(async () => { Object.assign(plan, change); await api('update', {action: 'plan', kind, plan: {every: plan.every, day: plan.day, time: plan.time}}); await loadUpdate(); drawView(); }, 'saved')();
   const pick = (name, value, options, set) => h('select', {'aria-label': `${label}: ${name}`, 'data-focus': `plan-${kind}-${name}`, onchange: (e) => save(set(e.target.value))}, options.map(([v, text]) => h('option', {value: v, selected: String(v) === String(value)}, text)));
   const weekday = (d) => new Date(Date.UTC(2023, 0, 1 + d)).toLocaleDateString(locale(), {weekday: 'long', timeZone: 'UTC'});
@@ -163,6 +163,16 @@ function planRow(kind) {
     pick(t('plan_every'), plan.every, [['off', t('plan_off')], ['day', t('plan_day')], ['week', t('plan_week')]], (v) => ({every: v})),
     plan.every === 'week' ? pick(t('plan_weekday'), plan.day, [1, 2, 3, 4, 5, 6, 0].map((d) => [d, weekday(d)]), (v) => ({day: +v})) : null,
     plan.every === 'off' ? null : h('input', {type: 'time', required: true, value: plan.time, 'aria-label': `${label}: ${t('time')}`, 'data-focus': `plan-${kind}-time`, onchange: (e) => { if (e.target.value) save({time: e.target.value.slice(0, 5)}); }}));
+}
+/** The database that says which country an address is from. */
+function geoPanel() {
+  const g = S.update.geo;
+  return h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {class: 'grow'}, t('geo_title')), button(t(g.running ? 'geo_running' : 'geo_now'), act(async () => { await api('update', {action: 'check', kind: 'geo'}); await loadUpdate(); drawView(); }), '', {disabled: g.running, 'data-focus': 'geo-now'})),
+    h('div', {class: 'pad stack', style: {gap: '14px'}},
+      h('div', {}, h('b', {}, g.ranges ? (g.changed ? t('geo_have', when(g.changed)) : t('geo_ready')) : t('geo_none')), g.ranges ? h('span', {class: 'soft'}, ' · ' + t('geo_ranges', num(g.ranges))) : null,
+        g.checked && !g.error ? h('div', {class: 'soft hint'}, t('geo_checked', when(g.checked))) : null, h('div', {class: 'soft hint'}, t('geo_help'))),
+      g.error && !g.running ? h('div', {class: 'note bad'}, h('b', {}, `${t('geo_failed')} · ${when(g.checked)}`), h('div', {}, errorText(g))) : null,
+      h('div', {class: 'stack', style: {gap: '6px'}}, planRow('geo'), h('div', {class: 'soft hint'}, t('plan_zone', S.update.now, S.update.zone)))));
 }
 PAGES.updates = () => {
   const u = S.update;
@@ -175,6 +185,6 @@ PAGES.updates = () => {
   return [header(t('updates')),
     h('div', {class: 'stack'}, product('app'), S.update.game.missing || updateRunning('game') && firstTime('game', S.update.game.job) ? missingGame() : [product('game'), clientPanel()],
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('plan_title'))), h('div', {class: 'pad stack', style: {gap: '12px'}}, h('div', {class: 'soft'}, t('plan_help')), planRow('app'), planRow('game'), planRow('mods'), h('div', {class: 'soft hint'}, t('plan_zone', u.now, u.zone)))),
-      picturesPanel(),
+      picturesPanel(), geoPanel(),
       h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('upd_source'))), form))];
 };
