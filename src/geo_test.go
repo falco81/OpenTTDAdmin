@@ -32,6 +32,14 @@ func TestCountries(t *testing.T) {
 	}
 }
 
+func TestLocalAddress(t *testing.T) {
+	for ip, want := range map[string]bool{"192.168.40.12": true, "10.0.0.1": true, "172.16.1.1": true, "127.0.0.1": true, "::1": true, "fd00::5": true, "fe80::1": true, "::ffff:192.168.1.1": true, "172.32.0.1": false, "8.8.8.8": false, "2a00::1": false, "": false} {
+		if localAddress(ip) != want {
+			t.Errorf("%q: %v", ip, !want)
+		}
+	}
+}
+
 func TestGeoDownload(t *testing.T) {
 	oldDir, oldSource := geoDir, geoSource
 	defer func() { geoDir, geoSource = oldDir, oldSource }()

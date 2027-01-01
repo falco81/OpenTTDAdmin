@@ -7,7 +7,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -444,9 +443,7 @@ func (s *store) pastAddresses(key string) ([]*pastAddress, error) {
 		if err := rows.Scan(&a.IP, &a.Visits, &a.First, &a.Last); err != nil {
 			return nil, err
 		}
-		if ip, err := netip.ParseAddr(a.IP); err == nil {
-			a.Local = ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
-		}
+		a.Local = localAddress(a.IP)
 		out, byIP[a.IP] = append(out, a), a
 	}
 	if err := rows.Err(); err != nil {

@@ -40,12 +40,14 @@ async function loadCountries(ips) {
 function countryName(ip) {
   const c = COUNTRIES.get(ip);
   if (!c) return '';
+  if (c === 'local') return t('pl_local');
   try { return new Intl.DisplayNames(locale(), {type: 'region'}).of(c); } catch (e) { return c; }
 }
 function flag(ip) {
   if (!ip) return null;
   const c = COUNTRIES.get(ip), name = countryName(ip);
   if (!c) return h('span', {class: 'flag none', title: t('geo_unknown')});
+  if (c === 'local') return h('span', {class: 'flag home', title: name, role: 'img', 'aria-label': name}, icon('home'));
   return h('img', {class: 'flag', src: `flags/${c.toLowerCase()}.svg`, alt: name, title: name, width: '20', height: '15', decoding: 'sync', onerror: (e) => e.target.replaceWith(h('span', {class: 'flag none', title: name}))});
 }
 

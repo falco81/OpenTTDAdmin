@@ -322,7 +322,14 @@ func (s *server) geoStatus() map[string]any {
 	return out
 }
 
-// postCountries returns the countries of addresses, without those that are not known.
+// localAddress says whether an address is from the own network, where countries make no sense.
+func localAddress(address string) bool {
+	ip, err := netip.ParseAddr(strings.Trim(address, "[]"))
+	ip = ip.Unmap()
+	return err == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+}
+
+// postCountries returns the countries of addresses, "local" for the own network, without those that are not known.
 func (s *server) postCountries(w http.ResponseWriter, r *http.Request, _ *Admin) {
 	var in struct{ IPs []string }
 	if !readJSON(w, r, &in) {
@@ -334,7 +341,9 @@ func (s *server) postCountries(w http.ResponseWriter, r *http.Request, _ *Admin)
 	}
 	t, out := s.geo.get(), map[string]string{}
 	for _, ip := range in.IPs {
-		if c := t.find(ip); c != "" {
+		if localAddress(ip) {
+			out[ip] = "local"
+		} else if c := t.find(ip); c != "" {
 			out[ip] = c
 		}
 	}

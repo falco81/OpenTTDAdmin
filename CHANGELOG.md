@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.3 (2027-01-01)
+
+* Players: addresses of the local network have an icon of a house in place of an empty flag
+
 ## 1.25.2 (2027-01-01)
 
 * Pages no longer flicker while the game runs: Players, Companies, Overview and the quick panel are drawn again only when
