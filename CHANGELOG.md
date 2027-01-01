@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.2 (2027-01-01)
+
+* Pages no longer flicker while the game runs: Players, Companies, Overview and the quick panel are drawn again only when
+  something they show has changed, not with every new date in the game. A scrolled list of players stays where it is
+* Players without a known address have no empty flag
+
 ## 1.25.1 (2027-01-01)
 
 * Players: flags, addresses, countries and roles are in columns below each other, also on a phone. Addresses without

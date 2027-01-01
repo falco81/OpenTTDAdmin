@@ -210,6 +210,9 @@ func (s *server) routes() http.Handler {
 	}))
 	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
+		if strings.HasPrefix(r.URL.Path, "/flags/") {
+			w.Header().Set("Cache-Control", "public, max-age=604800")
+		}
 		files.ServeHTTP(w, r)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

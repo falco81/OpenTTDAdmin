@@ -43,9 +43,10 @@ function countryName(ip) {
   try { return new Intl.DisplayNames(locale(), {type: 'region'}).of(c); } catch (e) { return c; }
 }
 function flag(ip) {
+  if (!ip) return null;
   const c = COUNTRIES.get(ip), name = countryName(ip);
   if (!c) return h('span', {class: 'flag none', title: t('geo_unknown')});
-  return h('img', {class: 'flag', src: `flags/${c.toLowerCase()}.svg`, alt: name, title: name, width: '20', height: '15', onerror: (e) => e.target.replaceWith(h('span', {class: 'flag none', title: name}))});
+  return h('img', {class: 'flag', src: `flags/${c.toLowerCase()}.svg`, alt: name, title: name, width: '20', height: '15', decoding: 'sync', onerror: (e) => e.target.replaceWith(h('span', {class: 'flag none', title: name}))});
 }
 
 async function loadPlayers() {
@@ -365,10 +366,8 @@ function storage() {
   h('section', {class: 'sheet'}, h('div', {class: 'title'}, h('h2', {}, t('pl_what'))), h('ul', {class: 'pad plain-list what'}, ['pl_what_1', 'pl_what_2', 'pl_what_3', 'pl_what_4'].map((k) => h('li', {}, t(k))))));
 }
 PAGES.players = () => {
-  const list = $('people-list'), at = list ? list.scrollTop : 0;
   const tab = (v) => { S.peopleTab = v; if (v === 'search') Object.assign(S.log, {lines: null, open: null}); drawView(); };
   const top = header(t('players'), segment(S.peopleTab, [['people', t('pl_people')], ['search', t('pl_search_tab')], ['roles', t('pl_roles')], ['bans', t('bans')], ['storage', t('pl_storage')]], tab));
   if (!S.people) return [top, offlineNote(), h('div', {class: 'empty'}, t('loading'))];
-  if (S.peopleTab === 'people') setTimeout(() => { const l = $('people-list'); if (l) l.scrollTop = at; });
   return [top, offlineNote(), S.peopleTab === 'search' ? chatSearch() : S.peopleTab === 'roles' ? roleList() : S.peopleTab === 'bans' ? banList() : S.peopleTab === 'storage' ? storage() : h('div', {class: 'people-split' + (S.personPicked ? ' picked' : '')}, peopleList(), personCard())];
 };

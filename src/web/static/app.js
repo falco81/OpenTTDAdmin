@@ -217,6 +217,12 @@ function openSocket() {
     if (S.me) openSocket();
   };
 }
+/** What the pages show of the running game. The date is in the top bar only, and times like "5 min ago" need a new look once a minute. */
+function shownState() {
+  const firms = S.view === 'players' ? S.companies.map((c) => [c.id, c.name, c.colour]) : S.companies;
+  return JSON.stringify([S.view, LANG, {...S.game, date: null}, S.clients, firms, Math.floor(Date.now() / 60000)]);
+}
+let drawnState = '';
 const EVENTS = {
   rules() { if (S.view === 'rules') loadRules().then(() => { if (S.view === 'rules' && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); },
   messages() { if (S.view === 'messages') loadMessages().then(() => { if (S.view === 'messages' && !S.tpl && !document.querySelector('dialog[open]')) refreshView(); }).catch(() => {}); },
@@ -231,7 +237,8 @@ const EVENTS = {
     refreshTop(); if (S.view === 'live' || S.over) drawLiveBar();
     if (was !== S.game.connected) { loadView().catch(() => {}); drawView(); return; }
     if (S.view === 'companies' && !S.pick && S.companies.length) loadView().catch(() => {});
-    if (['overview', 'quick', 'players', 'companies'].includes(S.view) || editing !== S.game.script || styled !== S.game.styled || able !== S.game.powers) refreshView();
+    const shown = shownState(); // drawing the same again would only make the page flicker
+    if (['overview', 'quick', 'players', 'companies'].includes(S.view) ? shown !== drawnState : editing !== S.game.script || styled !== S.game.styled || able !== S.game.powers) { if (refreshView()) drawnState = shown; }
     if (editing !== S.game.script && S.game.script) loadView().catch(() => {});
   },
   chat(m) {
@@ -330,18 +337,21 @@ function drawView() {
   if (S.view === 'live') { v.replaceChildren(); drawLive(); } else {
     let page;
     try { page = [PAGES[S.view]()].flat().filter(Boolean); } catch (e) { console.error(e); page = [header(t(S.view)), h('div', {class: 'note bad'}, t('page_failed') + ' ' + e.message)]; }
+    const list = $('people-list'), listAt = list ? list.scrollTop : 0;
     v.replaceChildren(...page);
+    if (listAt && $('people-list')) $('people-list').scrollTop = listAt; // at once, so that the list never jumps
   }
   at.scrollTop = scroll;
 }
 /** Redraws live data unless the user is just typing or choosing something. */
 function refreshView() {
   const a = document.activeElement;
-  if (a && $('view') && $('view').contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName)) return;
-  if (document.querySelector('.chart:hover')) return; // keep the tooltip readable
+  if (a && $('view') && $('view').contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName)) return false;
+  if (document.querySelector('.chart:hover')) return false; // keep the tooltip readable
   const mark = a && a.dataset ? a.dataset.focus : null;
   drawView();
   if (mark) { const n = document.querySelector(`[data-focus="${CSS.escape(mark)}"]`); if (n) n.focus({preventScroll: true}); }
+  return true;
 }
 async function loadView() {
   const v = S.view, need = {
